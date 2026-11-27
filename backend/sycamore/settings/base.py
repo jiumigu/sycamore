@@ -25,6 +25,11 @@ INSTALLED_APPS = [
     'rest_framework',
     'corsheaders',
     'apps.book',
+    # 影视观看（v3.65.0）：书籍的平行模块 —— 只借「状态 + 评分 + 一句话」三样，
+    # 不借单本指针（剧是并行追的，单行指针会让第二部一开第一部就消失）。
+    # ⚠️ 不进七维：七维是**封顶**体系（阅读 20 本/年），影视没有对应的年目标，
+    #    硬接要么改七维、要么设一个假封顶。
+    'apps.media',
     'apps.sugar',
     'apps.goals',
     'apps.reward',
@@ -52,6 +57,9 @@ INSTALLED_APPS = [
     # 展厅：对外输出端口——可被潜在客户走进去看的策展空间。
     # ⚠️ 依赖 works（作品馆引用 works.Work），故排在 works 之后。
     'apps.showroom',
+    # 生活资料库（v3.68.0）：一条=一个信息点（账号/联系方式/地址…）。
+    # 只存信息本身不存密码；不进任何统计口径，与其余 app 无依赖 ⇒ 排末尾。
+    'apps.lifeinfo',
 ]
 
 MIDDLEWARE = [

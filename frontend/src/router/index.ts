@@ -152,6 +152,16 @@ const routes: RouteRecordRaw[] = [
   { path: '/nourishment', name: 'nourishment', component: () => import('@/modules/sugar/views/SugarView.vue'), meta: { title: '精神花园' } },
   { path: '/books', name: 'books', component: BookView, meta: { title: '书籍阅读' } },
   { path: '/books/charts', name: 'books-charts', component: () => import('@/modules/book/views/BookChartView.vue'), meta: { title: '阅读图形分析' } },
+  { path: '/books/authors', name: 'books-authors', component: () => import('@/modules/book/views/BookAuthorsView.vue'), meta: { title: '作者榜' } },
+  // 🔴 页面路径是 `/watch`，**不是 `/media`**：Django 的 `MEDIA_URL = '/media/'`
+  //    （上传文件），而 `vite.config.ts` 把 `/media` 整段代理给了后端 ——
+  //    写成 `/media` 时页面会被代理吃掉，浏览器拿到的是 Django 的 404，
+  //    界面上表现为「打开就 Page not found」，完全看不出是路径撞了。
+  //    API 前缀仍是 `/api/media/`（`/api` 与 `/media` 是两条不同的代理规则）。
+  { path: '/watch', name: 'media', component: () => import('@/modules/media/views/MediaView.vue'), meta: { title: '影视观看' } },
+  // 主创榜 / 统计不进侧栏：入口在影视观看页头（删路由＝按钮点开空白页，老坑）
+  { path: '/watch/creators', name: 'media-creators', component: () => import('@/modules/media/views/MediaCreatorsView.vue'), meta: { title: '主创榜' } },
+  { path: '/watch/stats', name: 'media-stats', component: () => import('@/modules/media/views/MediaStatsView.vue'), meta: { title: '影视统计' } },
   { path: '/sugar', name: 'sugar', component: () => import('@/modules/sugar/views/SugarView.vue'), meta: { title: '小确幸' } },
   { path: '/sugar/joy-types', name: 'sugar-joy-types', component: () => import('@/modules/sugar/views/JoyTypeChart.vue'), meta: { title: '快乐偏好图谱' } },
   { path: '/treasure', name: 'treasure', component: () => import('@/modules/treasure/views/TreasureHub.vue'), meta: { title: '好东西档案馆' } },
@@ -275,16 +285,6 @@ const routes: RouteRecordRaw[] = [
     path: '/selfrun',
     redirect: { name: 'selfrun-week' },
     children: [
-      // 今天（T0，v3.64.75）—— **每天都用**，所以排在页签第一位。
-      // 🔴 但 `redirect` 仍指向 `week`（见上一行）：改默认落地页会让
-      //    「点开自我运转」的肌肉记忆失效；今天这一页的日常入口是页签与仪表盘卡。
-      // ⚠️ 它不依赖阶段存在：没有阶段的人早上起来同样不知道该干哪件。
-      {
-        path: 'today',
-        name: 'selfrun-today',
-        component: () => import('@/modules/selfrun/views/SelfRunHub.vue'),
-        meta: { title: '今天' },
-      },
       {
         path: 'setup',
         name: 'selfrun-setup',
@@ -369,19 +369,12 @@ const routes: RouteRecordRaw[] = [
     ],
   },
 
-  // 数字资产
+  // 数字资产（v3.66.0 从「文件索引」改判为「判决台账」）
   {
     path: '/dams',
-    redirect: '/dams/dashboard',
+    name: 'dams',
+    component: () => import('@/modules/dams/views/DamsView.vue'),
     meta: { title: '数字资产' },
-    children: [
-      {
-        path: 'dashboard',
-        name: 'dams',
-        component: () => import('@/modules/dams/views/DamsDashboard.vue'),
-        meta: { title: '数字资产' },
-      },
-    ],
   },
 
   // 工具集
@@ -543,6 +536,12 @@ const routes: RouteRecordRaw[] = [
   { path: '/analysis/progress', redirect: '/summary' },
   { path: '/analysis/trend', redirect: '/summary' },
   { path: '/analysis/correlation', redirect: '/summary' },
+
+  // 生活资料库（v3.68.0）：一条=一个信息点（账号/联系方式/地址…）。
+  // 🔴 独立顶级路由，不塞进 /toolkit 的 children —— 侧栏「工具箱」组只是一处分组，
+  //    页内没有二级导航；塞进 children 会让 URL 变 /toolkit/lifeinfo 且与菜单 path 不一致。
+  // 顶栏全局搜索点结果会带 ?focus=<item_id> 来直达详情。
+  { path: '/lifeinfo', name: 'lifeinfo', component: () => import('@/modules/lifeinfo/views/LifeInfoView.vue'), meta: { title: '生活资料库' } },
 
   // 展厅（对外输出端口）—— 可被潜在客户走进去看的策展空间。
   // 预览是只读展示，策展编辑是「选什么、怎么写」的唯一出口。

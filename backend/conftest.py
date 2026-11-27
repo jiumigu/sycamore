@@ -1084,6 +1084,36 @@ def _patch_selfrun_stage_columns(cursor) -> None:
         cursor.execute(
             'ALTER TABLE `selfrun_stage` ALTER COLUMN `stage_kind` DROP DEFAULT',
         )
+
+
+def _patch_selfrun_auto_close_columns(cursor) -> None:
+    """给已存在的两张表补 0014 的两列（幂等、不删不动）。
+
+    🔴 必须先 `DEFAULT b'0'` 再 `DROP DEFAULT`，与 `sqlmigrate selfrun 0014`
+       的两条逐字一致：直接 `ADD COLUMN ... NOT NULL` 时 MySQL 给存量行的隐式
+       默认行为不可依赖（0012 的 `stage_kind` 就吃过这个亏）。
+    🔴 两张表**都要补**：漏了 `selfrun_period` 那张，所有归档路径都会报
+       `Unknown column 'auto_closed'` —— 而报错点在 `close_period` 的 `save()`，
+       表现是「归档整条 500」，不是「某个字段没值」。
+    """
+    for table, column, definition in (
+        ('selfrun_period', 'auto_closed', "bool DEFAULT b'0' NOT NULL  COMMENT '系统自动归档'"),
+        ('selfrun_stage', 'auto_close_missed',
+         "bool DEFAULT b'0' NOT NULL  COMMENT '到期自动归档'"),
+    ):
+        cursor.execute(
+            """
+            SELECT COLUMN_NAME FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s
+            """,
+            [table],
+        )
+        existing = {row[0] for row in cursor.fetchall()}
+        if not existing or column in existing:
+            continue
+        cursor.execute(f'ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}')
+        cursor.execute(f'ALTER TABLE `{table}` ALTER COLUMN `{column}` DROP DEFAULT')
+
 _CREATE_SELFRUN_METRIC_SQL = """
 CREATE TABLE IF NOT EXISTS `selfrun_metric` (
   `id` integer AUTO_INCREMENT NOT NULL PRIMARY KEY,
@@ -1201,23 +1231,7 @@ CREATE TABLE IF NOT EXISTS `selfrun_pool_inject` (
   UNIQUE KEY `bill_id` (`bill_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
-# selfrun 0013（v3.64.76）：日结表（一天一格）。
-#    DDL 与 `manage.py sqlmigrate selfrun 0013` 的结构逐字对齐（本文件的新表镜像
-#    一律不写 `COMMENT`，与 `book_reading_focus` 那段保持一致）。
-#    ⚠️ 无外键、无依赖 ⇒ 建表顺序随便放；`cell_date` 上的 `UNIQUE` 必须带 ——
-#       它挡的是「同一天两格」，少了它就是「一天能定两次档」而用例看不出来。
-_CREATE_SELFRUN_DAY_CELL_SQL = """
-CREATE TABLE IF NOT EXISTS `selfrun_day_cell` (
-  `id` integer AUTO_INCREMENT NOT NULL PRIMARY KEY,
-  `cell_date` date NOT NULL UNIQUE,
-  `quadrant` varchar(10) NOT NULL,
-  `outcome` varchar(10) NOT NULL,
-  `note` varchar(200) NOT NULL,
-  `is_backfilled` bool NOT NULL,
-  `created_at` datetime(6) NOT NULL,
-  `updated_at` datetime(6) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-"""
+
 _CREATE_SELFRUN_METRIC_PLAN_SQL = """
 CREATE TABLE IF NOT EXISTS `selfrun_metric_plan` (
   `id` integer AUTO_INCREMENT NOT NULL PRIMARY KEY,
@@ -1713,6 +1727,147 @@ def _patch_task_meta_columns(cursor) -> None:
         )
 
 
+# 数字资产（dams 0005，v3.66.8）：导入对账批次表 + `dams_action` 补三列。
+# ⚠️ `--no-migrations --reuse-db` 下 Django 不会再跑这条迁移 ⇒ 旧测试库里
+#    必须自己补，否则报 `Unknown column 'dams_action.batch_id'`，
+#    而报错点在业务代码的 INSERT 里，看着像模型写错了。
+_CREATE_DAMS_IMPORT_BATCH_SQL = """
+CREATE TABLE IF NOT EXISTS `dams_import_batch` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `root_label` varchar(16) NOT NULL DEFAULT '',
+  `prefix` varchar(32) NOT NULL DEFAULT '',
+  `scope` varchar(512) NOT NULL DEFAULT '',
+  `scanned_at` datetime(6) DEFAULT NULL,
+  `imported_at` datetime(6) NOT NULL,
+  `entry_count` int NOT NULL DEFAULT 0,
+  `added_items` int NOT NULL DEFAULT 0,
+  `added_files` int DEFAULT NULL,
+  `added_mb` double DEFAULT NULL,
+  `removed_items` int NOT NULL DEFAULT 0,
+  `removed_files` int DEFAULT NULL,
+  `removed_mb` double DEFAULT NULL,
+  `changed_items` int NOT NULL DEFAULT 0,
+  `unchanged_items` int NOT NULL DEFAULT 0,
+  `net_files` int DEFAULT NULL,
+  `net_mb` double DEFAULT NULL,
+  `shrunk_files` int DEFAULT NULL,
+  `shrunk_mb` double DEFAULT NULL,
+  `grown_files` int DEFAULT NULL,
+  `grown_mb` double DEFAULT NULL,
+  `changed_rows` json NOT NULL,
+  `media_id` int NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_dams_batch_media_time` (`media_id`, `imported_at`),
+  CONSTRAINT `dams_import_batch_media_id_59ca918f_fk_dams_media_id`
+    FOREIGN KEY (`media_id`) REFERENCES `dams_media` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COMMENT='一次导入的对账结果：只记本次多了/少了多少，判决不在这里'
+"""
+
+_DAMS_ACTION_COLUMNS_0005 = (
+    ('file_count', "integer NULL COMMENT '动作发生时的文件数快照；不随后续重扫变化'"),
+    ('size_mb', "double precision NULL COMMENT '动作发生时的递归大小快照；不随后续重扫变化'"),
+    ('batch_id', "integer NULL COMMENT '导入批次'"),
+)
+
+
+def _patch_dams_action_columns(cursor) -> None:
+    """给已存在的 `dams_action` 补 0005 的三列 + 批次外键（幂等、不删不动）。"""
+    cursor.execute(
+        """
+        SELECT COLUMN_NAME FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dams_action'
+        """,
+    )
+    existing = {row[0] for row in cursor.fetchall()}
+    if not existing:
+        return          # 表还没建：Django 会按当前 models 一次建全
+    for name, definition in _DAMS_ACTION_COLUMNS_0005:
+        if name in existing:
+            continue
+        cursor.execute(
+            f'ALTER TABLE `dams_action` ADD COLUMN `{name}` {definition}',
+        )
+    # 外键单独查一次：列和约束是两条独立的事实，重复跑不该报 1826（重名约束）
+    cursor.execute(
+        """
+        SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'dams_action'
+           AND COLUMN_NAME = 'batch_id'
+           AND REFERENCED_TABLE_NAME = 'dams_import_batch'
+        """,
+    )
+    if not cursor.fetchall():
+        cursor.execute(
+            'ALTER TABLE `dams_action` ADD CONSTRAINT '
+            '`dams_action_batch_id_eb0d4dff_fk_dams_import_batch_id` '
+            'FOREIGN KEY (`batch_id`) REFERENCES `dams_import_batch` (`id`)',
+        )
+
+
+_DAMS_BATCH_COLUMNS_0006 = (
+    ('net_files', "integer NULL COMMENT '净变化文件数'"),
+    ('net_mb', "double precision NULL COMMENT '净变化大小(MB)'"),
+    ('shrunk_files', "integer NULL COMMENT '目录内变少文件数'"),
+    ('shrunk_mb', "double precision NULL COMMENT '目录内变少(MB)'"),
+    ('grown_files', "integer NULL COMMENT '目录内变多文件数'"),
+    ('grown_mb', "double precision NULL COMMENT '目录内变多(MB)'"),
+    ('changed_rows', "json NULL COMMENT '目录内变化明细'"),
+)
+
+
+def _patch_dams_import_batch_columns(cursor) -> None:
+    """给已存在的 `dams_import_batch` 补 0006 的七列（幂等、不删不动）。
+
+    `--reuse-db` 下这张表是上次建的，`CREATE TABLE IF NOT EXISTS` 不会加列 ⇒
+    新代码一 SELECT 就是 `Unknown column 'net_files'`，「导入与清理」整块 500。
+    """
+    cursor.execute(
+        """
+        SELECT COLUMN_NAME FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dams_import_batch'
+        """,
+    )
+    existing = {row[0] for row in cursor.fetchall()}
+    if not existing:
+        return          # 表还没建：`_CREATE_DAMS_IMPORT_BATCH_SQL` 已按当前 models 建全
+    for name, definition in _DAMS_BATCH_COLUMNS_0006:
+        if name in existing:
+            continue
+        cursor.execute(
+            f'ALTER TABLE `dams_import_batch` ADD COLUMN `{name}` {definition}',
+        )
+
+
+# 数字资产（dams 0008，v3.68.2）：备份跟踪 —— dams_media 加 is_primary、
+# dams_resource 加 importance。--reuse-db 下旧表不加列 ⇒ 新代码 SELECT 报 Unknown column。
+_DAMS_BACKUP_COLUMNS = {
+    'dams_media': (('is_primary', "bool NOT NULL DEFAULT 0 COMMENT '主介质'"),),
+    'dams_resource': (('importance', "varchar(10) NOT NULL DEFAULT 'normal' COMMENT '重要程度'"),),
+}
+
+
+def _patch_dams_backup_columns(cursor) -> None:
+    """给已存在的 dams_media / dams_resource 补备份跟踪两列（幂等、不删不动）。"""
+    for table, columns in _DAMS_BACKUP_COLUMNS.items():
+        cursor.execute(
+            f"""
+            SELECT COLUMN_NAME FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{table}'
+            """,
+        )
+        existing = {row[0] for row in cursor.fetchall()}
+        if not existing:
+            continue          # 表还没建：Django 会按当前 models 一次建全
+        for name, definition in columns:
+            if name in existing:
+                continue
+            cursor.execute(
+                f'ALTER TABLE `{table}` ADD COLUMN `{name}` {definition}',
+            )
+
+
 @pytest.fixture(scope='session')
 def django_db_setup(django_db_setup, django_db_blocker):
     """在 Django 迁移建库之后，补齐原生 SQL 表"""
@@ -1804,10 +1959,10 @@ def django_db_setup(django_db_setup, django_db_blocker):
             cursor.execute(_CREATE_SELFRUN_METRIC_PLAN_SQL)
             # selfrun 0008（v3.64.17）：旧测试库的 stage 表已存在 ⇒ 补 parent / ledger_config
             _patch_selfrun_stage_columns(cursor)
+            # selfrun 0014（v3.66.10）：到期自动归档开关 + 「系统自动归档」留痕
+            _patch_selfrun_auto_close_columns(cursor)
             # selfrun 0009（v3.64.20）：池注入流水（原 redemption_pool_inject）
             cursor.execute(_CREATE_SELFRUN_POOL_INJECT_SQL)
-            # selfrun 0013（v3.64.76）：日结表（今天四格）。无外键、无依赖。
-            cursor.execute(_CREATE_SELFRUN_DAY_CELL_SQL)
             # 作品（v3.62.0）：2 张 managed 表。顺序不能改 ——
             # `works_capture.work_id` 指向 `works_work`。
             cursor.execute(_CREATE_WORKS_WORK_SQL)
@@ -1832,3 +1987,9 @@ def django_db_setup(django_db_setup, django_db_blocker):
             # book 0005：当前在读指针。外键指向 `book_read_list`，
             # 那张表由 Django 早期迁移建好，天然在上方；本表排最后即可。
             cursor.execute(_CREATE_BOOK_READING_FOCUS_SQL)
+            # 数字资产（dams 0005）：先建批次表，再给 dams_action 补 batch_id 外键
+            cursor.execute(_CREATE_DAMS_IMPORT_BATCH_SQL)
+            _patch_dams_import_batch_columns(cursor)
+            _patch_dams_action_columns(cursor)
+            # dams 0008（备份跟踪）：给 dams_media / dams_resource 补两列
+            _patch_dams_backup_columns(cursor)

@@ -6,6 +6,7 @@ from django.urls import include, path
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/books/', include('apps.book.urls')),
+    path('api/media/', include('apps.media.urls')),
     path('api/sugar/', include('apps.sugar.urls')),
     path('api/goals/', include('apps.goals.urls')),
     path('api/reward/', include('apps.reward.urls')),
@@ -27,4 +28,5 @@ urlpatterns = [
     path('api/selfrun/', include('apps.selfrun.urls')),
     path('api/works/', include('apps.works.urls')),
     path('api/showroom/', include('apps.showroom.urls')),
+    path('api/lifeinfo/', include('apps.lifeinfo.urls')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

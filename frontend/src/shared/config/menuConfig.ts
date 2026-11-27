@@ -82,12 +82,21 @@ export const allMenuItems: MenuItem[] = [
 
   // ── 精神滋养 ──
   { key: 'books', path: '/books', label: '书籍阅读', icon: 'Reading', group: 'nourishment' },
+  // 影视观看（v3.65.0）：书籍的平行模块 —— 同一件事的两个载体（字 / 影像）。
+  // 🔴 路径是 `/watch` 不是 `/media`：`/media` 被 Django 的 MEDIA_URL + Vite 代理占着，
+  //    写 `/media` 会打开 Django 的 404（见 router 里的注释）。
+  // ⚠️ 主创榜与统计**不占菜单项**：它们是这一页的按钮页（`/watch/creators`、`/watch/stats`），
+  //    日常动作是「记一部、看一眼列表」，不是每天开榜。删路由＝按钮点开空白页（老坑）。
+  { key: 'media', path: '/watch', label: '影视观看', icon: 'VideoCamera', group: 'nourishment' },
   { key: 'sugar', path: '/sugar', label: '小确幸', icon: 'Present', group: 'nourishment' },
   { key: 'treasure', path: '/treasure', label: '好恶物档案馆', icon: 'Star', group: 'nourishment' },
   { key: 'lifesample', path: '/lifesample', label: '人生样本', icon: 'Collection', group: 'nourishment' },
 
   // ── 财富管理 ──
   { key: 'wealth', path: '/wealth', label: '财务管理', icon: 'Money', group: 'wealth' },
+  // v3.66.0：数字资产从「归档」挪回财富组 —— 它不再是那张只进过 1 条记录的文件索引，
+  // 而是判决台账（哪块盘要退休、哪些东西只有一份）。清理是常态动作，不是年度档案。
+  { key: 'dams', path: '/dams', label: '数字资产', icon: 'Cpu', group: 'wealth' },
   // v3.64.89：「生存资源盘点」「物件资产」不再占菜单项（用户 2026-11-18 拍板）。
   // 判据是**实测使用数据**：74% 的消耗物、77% 的耐用品在离职前 10 天一次性录入，
   // 之后盘点归零、近三周几乎零新增 —— 它们是「年度才看一次」的档案，不是日常动作。
@@ -111,6 +120,9 @@ export const allMenuItems: MenuItem[] = [
   { key: 'toolkit_electricity', path: '/toolkit/electricity-record', label: '用电记录', icon: 'Lightning', group: 'tools' },
   { key: 'toolkit_quotes', path: '/toolkit/quotes', label: '摘录管理', icon: 'Collection', group: 'tools' },
   { key: 'toolkit_ask_library', path: '/toolkit/ask-library', label: 'AI 问答库', icon: 'ChatDotRound', group: 'tools' },
+  // v3.68.0：生活资料库——账号/联系方式/地址这类「要时能瞬间查到」的资料。
+  // 🔴 默认不归档：它是「要用时立刻找」的模块，藏进归档抽屉会重演「找不到」。
+  { key: 'lifeinfo', path: '/lifeinfo', label: '生活资料库', icon: 'Files', group: 'tools' },
   // v3.63.12：「执行历史」不再占菜单项 —— 它是**结果页**（谁执行过、成没成），
   // 不是一件要主动去用的工具，单独占一行等于让复印件抢原件的位置。
   // 已有两条更贴场景的出口，撤掉不会变成死路：
@@ -133,7 +145,6 @@ export const allMenuItems: MenuItem[] = [
   // ── 第一轮已归档（默认归档，可在菜单管理里取消归档回到原分组） ──
   // v3.63.8：`food` / `relation_conflicts` 两项已从这里移除 —— 它们不是「归档」而是
   // 「本来就不该是独立菜单」，现由父页按钮进入（见上方连接与足迹的注释）。
-  { key: 'dams', path: '/dams', label: '数字资产', icon: 'Cpu', group: 'wealth', defaultArchived: true },
 ]
 
 /** 默认分组（与后端 ensure_default_menu_groups 保持一致） */

@@ -33,6 +33,7 @@ frontend/
 │   │   ├── health/       # 健康管理（步数、体重、好朋友跟踪）
 │   │   ├── inbox/        # 收件箱
 │   │   ├── lifesample/   # 人生样本
+│   │   ├── lifeinfo/     # 生活资料库（账号 / 联系方式 / 地址，一条一个信息点）
 │   │   ├── output/       # 个人良品率
 │   │   ├── redemption/   # 赎回期计算库（已无页面，/redemption 重定向到阶段账本）
 │   │   ├── relation/     # 关系管理（含读者群体）
