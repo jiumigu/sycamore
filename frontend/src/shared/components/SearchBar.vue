@@ -43,7 +43,12 @@
             class="result-item"
             @click="handleResultClick(item)"
           >
-            <div class="result-title">{{ item.title }}</div>
+            <!-- 🔴 生活资料库的 title 必须脱敏：结果从 /core/search 单独取，
+                 不经过页面组件的 usePrivacyMask，不管就是隐私模式的后门。
+                 其余模块保持现状（显示原文）。 -->
+            <div class="result-title">
+              {{ item.module === 'lifeinfo' ? maskText(item.title) : item.title }}
+            </div>
             <div class="result-content">{{ item.content }}</div>
             <div class="result-date">{{ item.date }}</div>
           </div>
@@ -66,8 +71,10 @@ import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search, Close } from '@element-plus/icons-vue'
 import { globalSearch } from '@/shared/api/coreApi'
+import { usePrivacyMask } from '@/shared/composables/usePrivacyMask'
 
 const router = useRouter()
+const { maskText } = usePrivacyMask()
 
 const searchKeyword = ref('')
 const groups = ref<any[]>([])
@@ -81,9 +88,16 @@ const handleResultClick = (item: any) => {
     diary: '/temporal/daily',
     sugar: '/sugar',
     treasure: '/treasure',
+    lifeinfo: '/lifeinfo',
   }
   if (routeMap[item.module]) {
-    router.push(routeMap[item.module])
+    // 🔴 生活资料库带 ?focus= 直达那一条详情（现有模块只跳页面不定位）。
+    //    只给 lifeinfo 加：其它页面不一定接了 focus 参数，一律加会误伤。
+    if (item.module === 'lifeinfo') {
+      router.push({ path: routeMap[item.module], query: { focus: String(item.id) } })
+    } else {
+      router.push(routeMap[item.module])
+    }
   }
   searchKeyword.value = ''
 }

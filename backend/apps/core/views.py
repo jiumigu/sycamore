@@ -454,6 +454,27 @@ class GlobalSearchView(APIView):
         except Exception as e:
             logger.warning('全局搜索模块「好东西」失败: %s', e)
 
+        # 5. 生活资料库（v3.68.0）
+        # 🔴 只发 title、**不发 value**：搜索结果是「找是哪一条」，不是「在这抄号码」。
+        #    脱敏规则只有前端 privacy.ts 一份，后端不新造 Python 掩码（必漂移）。
+        #    content 发空串由前端不渲染；前端对 title 走 maskText()。
+        try:
+            from apps.lifeinfo.models import LifeInfoItem
+            for info in LifeInfoItem.objects.filter(
+                Q(title__icontains=query) |
+                Q(value__icontains=query) |
+                Q(tags__icontains=query) |
+                Q(note__icontains=query)
+            )[:5]:
+                results.append({
+                    'module': 'lifeinfo', 'module_name': '🗂 生活资料',
+                    'id': info.item_id, 'title': info.title,
+                    'content': '',  # 刻意不发 value，见上
+                    'date': info.created_at.strftime('%Y-%m-%d'),
+                })
+        except Exception as e:
+            logger.warning('全局搜索模块「生活资料」失败: %s', e)
+
         # 按模块分组
         grouped = {}
         for r in results:
