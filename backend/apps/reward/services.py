@@ -7,6 +7,15 @@ from django.db import transaction as db_transaction
 
 from .models import GiftList, RewardPool, RewardTransaction
 
+# 撤销兑换的冲销笔类型（与 `models.RewardTransaction.TRANSACTION_TYPES` 里的
+# `gift_exchange_revert` 同源）。
+#
+# 🔴 为什么不复用 `gift_exchange`（金额填正数）：
+#    它必须被剔出「累计获得」—— 撤销兑换退回的是**当初支出的钱**，不是新赚的。
+#    混进正数就会被 `get_pool()` 算成收入，余额对、但「累计获得」凭空涨一万多；
+#    这正是本文件 `test_pool_ledger.py` 开头记的那个历史坑。
+REVERT_TYPE = 'gift_exchange_revert'
+
 
 def _to_decimal(value) -> Decimal:
     """金额归一 —— 写进奖励池的**唯一入口**。
@@ -130,15 +139,21 @@ class RewardPoolService:
         from django.db.models import Q, Sum
 
         agg = RewardTransaction.objects.aggregate(
-            income=Sum('amount', filter=Q(amount__gt=0)),
+            # 冲销笔（撤销兑换）金额为正，但**不是收入** ⇒ 剔出 income、单列 refund。
+            # 不剔的后果：余额还对，但「累计获得」凭空涨一笔，「累计提取」也不减。
+            income=Sum('amount', filter=Q(amount__gt=0) & ~Q(transaction_type=REVERT_TYPE)),
+            refund=Sum('amount', filter=Q(transaction_type=REVERT_TYPE)),
             expense=Sum('amount', filter=Q(amount__lt=0)),
         )
         income = agg['income'] or Decimal('0')
+        refund = agg['refund'] or Decimal('0')
         expense = agg['expense'] or Decimal('0')
         return {
-            'balance': float(income + expense),
+            # 恒等式仍成立：balance == total_earned - total_withdrawn
+            #   收入 -（支出 - 退回）= 收入 + 支出 + 退回
+            'balance': float(income + expense + refund),
             'total_earned': float(income),
-            'total_withdrawn': float(-expense),
+            'total_withdrawn': float(-expense - refund),
         }
 
     @staticmethod
@@ -152,7 +167,11 @@ class RewardPoolService:
         """
         from django.db.models import Sum
 
-        income = RewardTransaction.objects.filter(amount__gt=0)
+        # 冲销笔（撤销兑换）不是收入 ⇒ 一并排除，
+        # 否则「四个来源之和 == 累计获得」这条恒等式会被那笔退款撑破。
+        income = RewardTransaction.objects.filter(amount__gt=0).exclude(
+            transaction_type=REVERT_TYPE,
+        )
 
         sugar_total = income.filter(
             source_type='sugar',
@@ -242,6 +261,81 @@ class RewardPoolService:
                 'redeemed_at': gift.redeemed_at.isoformat() if gift.redeemed_at else None,
                 'actual_reward': float(deduct_amount),
             },
+            'reward_pool_balance': float(pool.balance),
+        }
+
+    @staticmethod
+    @db_transaction.atomic
+    def revert_gift_exchange(gift_id: int, *, note: str = '') -> dict:
+        """撤销一次礼物兑换 —— 追加一笔冲销流水，**不删原流水**。
+
+        为什么不去删那笔 `gift_exchange`：
+        流水是 append-only 的逐笔账本（`balance_before/after` 从 0 起算、每条接上一条）。
+        删中间一条，它之后的每一条「交易后余额」都会整体偏掉 N 元，
+        明细与顶部当前余额打架，看着像系统坏了。⇒ 用正数冲销，账本自洽、历史可查。
+
+        退款额取该礼物**最近一笔** `gift_exchange` 的绝对值 ——
+        同一礼物可能「兑换→撤销→再兑换」，每次都冲最近那笔。
+        取 `abs(流水)` 而不是 `actual_reward` 字段：后者可能被单独改过
+        （实测苹果电脑：流水扣 11350.90，`actual_reward` 却是 10000.00）。
+
+        状态先回 `pending`，再交给 `_check_gift_availability()` 按当前余额定成
+        `waiting`/`pending` —— 「什么余额算可兑换」只在一处判断。
+        """
+        from django.core.exceptions import ValidationError
+
+        gift = GiftList.objects.get(id=gift_id)
+        if gift.status != 'redeemed':
+            raise ValidationError(
+                f'礼物当前状态为 {gift.get_status_display()}，只有「已兑换」的才能撤销')
+
+        last_exchange = (
+            RewardTransaction.objects
+            .filter(source_type='gift', source_id=gift.id,
+                    transaction_type='gift_exchange')
+            .order_by('-created_at')
+            .first()
+        )
+        if not last_exchange:
+            raise ValidationError(f'找不到礼物「{gift.name}」的兑换流水，无法撤销')
+
+        refund = -last_exchange.amount          # 兑换记负数，取正
+        pool = RewardPoolService._get_or_create_pool()
+        old_balance = pool.balance
+
+        pool.balance += refund
+        pool.total_withdrawn -= refund
+        pool.save()
+
+        gift.status = 'pending'
+        gift.redeemed_at = None
+        gift.actual_reward = None
+        gift.save(update_fields=['status', 'redeemed_at', 'actual_reward'])
+
+        tx = RewardTransaction.objects.create(
+            source_id=gift.id,
+            source_type='gift',
+            amount=refund,
+            transaction_type=REVERT_TYPE,
+            balance_before=old_balance,
+            balance_after=pool.balance,
+            description=note or f'撤销兑换：{gift.name}（冲销流水 #{last_exchange.id}）',
+        )
+
+        RewardPoolService._check_gift_availability()
+        gift.refresh_from_db()
+
+        return {
+            'gift': {
+                'id': gift.id,
+                'name': gift.name,
+                'status': gift.status,
+                'status_display': gift.get_status_display(),
+                'redeemed_at': None,
+                'actual_reward': None,
+            },
+            'reverted_amount': float(refund),
+            'reverted_tx_id': tx.id,
             'reward_pool_balance': float(pool.balance),
         }
 

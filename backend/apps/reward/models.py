@@ -76,6 +76,9 @@ class RewardTransaction(models.Model):
         ('sugar_update', '小确幸修改'),
         ('sugar_delete', '小确幸删除'),
         ('gift_exchange', '礼物兑换'),
+        # 撤销兑换：冲销笔，amount 为正。**不是新收入**，是支出的退回 ⇒
+        # `get_pool()` 聚合时从「累计获得」排除、从「累计提取」减掉（见 services.REVERT_TYPE）。
+        ('gift_exchange_revert', '撤销兑换'),
         ('withdraw', '提取'),
         ('inbox_complete', '收件箱完成'),
         ('goal_complete', '目标完成'),
