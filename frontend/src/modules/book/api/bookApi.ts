@@ -1,6 +1,7 @@
 import request from '@/shared/utils/request'
 import type {
-  Book, BookListParams, BookStats, ReadingFocus, ReadingFocusCloseMode, ReadingFocusSwitchResult,
+  AuthorRanking, Book, BookListParams, BookStats, ReadingFocus, ReadingFocusCloseMode,
+  ReadingFocusSwitchResult,
 } from '../types/bookTypes'
 
 export function getBookList(params?: BookListParams) {
@@ -73,8 +74,16 @@ export function getBookStats(params?: { year?: string }) {
   })
 }
 
-export function getBooksByYear(year: string, params?: BookListParams) {
-  return request({
+/** 作者榜：按人聚合「已读」的书（读完 + 弃读）。不分页 —— 几十位作者一次全给。
+ *  排序与门槛都在后端（`BookService.author_ranking`），前端不再排、不再筛。 */
+export function getAuthorRanking() {
+  return request<AuthorRanking>({
+    url: '/books/authors/',
+    method: 'get',
+  })
+}
+
+export function getBooksByYear(year: string, params?: BookListParams) {  return request({
     url: '/books/by_year/',
     method: 'get',
     params: { year, ...params },

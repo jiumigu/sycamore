@@ -117,6 +117,63 @@ export const READING_DEPTH_OPTIONS = [
 
 export const RECOMMEND_TEXTS = ['不推荐', '一般', '推荐', '宝藏', '人生必读']
 
+/** 推荐指数 → 中文。**唯一实现**，列表与作者榜都从这里取。
+ *
+ *  🔴 `0` 是「禁止阅读」（一个判决），不是「0 分」；`null` 才是「没评」。
+ *  两者都不能显示成 `0`，也不能混进平均分 —— 作者榜的分母只算 1–5。 */
+export function recommendText(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  if (value <= 0) return '禁止阅读'
+  return RECOMMEND_TEXTS[value - 1] ?? '—'
+}
+
+/** 作者榜：一位作者 = 一条，`books` 是他「已读」的那几本（含弃读）。
+ *
+ *  🔴 `avg_recommend === null` 表示一本都没评分 ⇒ 显示 `—`，**不是 0**。
+ *  🔴 `name` 是**归一化后**的聚合键，可能和书上的 `author` 原文不一样
+ *     （`[美] 布赖恩·费瑟斯通豪` → `布赖恩·费瑟斯通豪`）。
+ *     所以点开书目时显示的是 `books[].author`（原文），不是 `name`。 */
+export interface AuthorRankBook {
+  bid: number
+  btitle: string | null
+  author: string | null
+  recommend: number
+  status: string | null
+  readDate: string | null
+}
+
+export interface AuthorRankItem {
+  name: string
+  read_count: number
+  finished_count: number
+  abandoned_count: number
+  rated_count: number
+  banned_count: number
+  avg_recommend: number | null
+  best_recommend: number | null
+  books: AuthorRankBook[]
+}
+
+/** `GET /api/books/authors/`
+ *
+ *  `authors` 已由后端排好序：进榜（≥`min_books` 本）在前，
+ *  按平均推荐降序 → 本数降序 → 名字。前端**不许再排**（那是第二份口径）。 */
+export interface AuthorRanking {
+  min_books: number
+  summary: {
+    read_total: number
+    author_count: number
+    qualified_count: number
+    single_count: number
+    missing_author_count: number
+    avg_recommend: number | null
+    rated_total: number
+  }
+  /** 原文与归一化名不一致的条（只报不改）：建议手改的书目 */
+  dirty: Array<{ bid: number; btitle: string | null; author: string; normalized: string }>
+  authors: AuthorRankItem[]
+}
+
 /** 换书时给旧书的结论。三选一，与后端 `ReadingFocusService.CLOSE_CHOICES` 逐字对应。 */
 export type ReadingFocusCloseMode = 'finished' | 'abandoned' | 'later'
 

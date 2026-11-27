@@ -152,6 +152,21 @@ class BookViewSet(viewsets.ModelViewSet):
         return Response({'deleted': count})
 
 
+class BookAuthorRankingView(APIView):
+    """`GET /api/books/authors/` —— 作者榜（按人聚合已读的书）。
+
+    🔴 **不分页**：归一化后几十位作者，一次全给。这类小基数加分页是负资产
+       （前端还得处理 page / 越界 / 页码漂移），和「换书候选」同一个判断。
+    🔴 只读：不写库、不改 `author` 原文 —— 归一化是**聚合时的视角**，
+       不是一次静默的批量改数据。要改原文由用户按 `dirty` 逐条来。
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response(BookService.author_ranking())
+
+
 def _focus_payload(focus, *, today) -> dict:
     """把指针行拼成出参：书 + 从哪天开始 + 第几天。
 

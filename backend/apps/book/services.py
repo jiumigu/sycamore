@@ -1,3 +1,5 @@
+import re
+from collections import defaultdict
 from datetime import date
 
 from django.db import transaction
@@ -5,6 +7,52 @@ from django.db.models import Avg, Count, Q
 from django.utils import timezone
 
 from .models import Book, ReadingFocus
+
+# ── 作者榜口径（唯一实现，页面与接口都从这里取，不许各写一份）─────────────
+#
+# 🔴 进榜门槛 2 本：「只读过 1 本」的平均分就是那一本的分，等于没信息。
+#    门槛是**决策属性**（谁进榜），所以只放后端 —— 前端拿 `min_books` 显示文案即可。
+# 🔴 「已读」= 已读完 + 弃读。待读不算读过（书都没翻开），
+#    在读 / 搁置没读完，平均分里混进来会让「这人越看越差」变成假象。
+AUTHOR_RANK_MIN_BOOKS = 2
+AUTHOR_READ_STATUS = (Book.STATUS_FINISHED, Book.STATUS_ABANDONED)
+
+# 国籍前缀：`[美]` `（英）` `(日)` `【法】`
+_AUTHOR_NATIONALITY_RE = re.compile(r'^\s*[\[\(（【]\s*[^\]\)）】]{1,10}\s*[\]\)）】]\s*')
+# 角色后缀：`著` `编著` `主编` `译注` `译` `编` `撰` `等`
+_AUTHOR_ROLE_RE = re.compile(r'(?:编著|主编|译注|著|编|译|撰|等)+$')
+# 译者分句分隔符：`著；吴果锦译` 只取分号前那一段（作者），译者不单独成为「作者」
+_AUTHOR_SPLIT_RE = re.compile(r'[；;]')
+
+
+def normalize_author(raw: str | None) -> str:
+    """把 `author` 原文折成聚合用的作者名。**只读，不写库。**
+
+    做的三件事（都只为「同一个人别被算成两个人」）：
+
+    1. 去国籍前缀 —— `[美] 布赖恩·费瑟斯通豪` → `布赖恩·费瑟斯通豪`
+    2. 截掉译者 —— `（美）霍华德·舒尔茨著；吴果锦译` → `霍华德·舒尔茨`
+    3. 去角色后缀 —— `朱惠荣译注` → `朱惠荣`、`朱凌，常清著` → `朱凌，常清`
+
+    🔴 **不做模糊匹配**：「博多.舍费儿」和「博多·舍费尔」不会被合并 ——
+       自动合并会误伤同名不同人，而且这种错不报错、只在榜上少两个人。
+       要合并就逐条改原文（由用户执行），归一化只负责把明显不是名字的部分剥掉。
+
+    🔴 **不拆多人合著**：`朱凌，常清` 作为一条，**不拆成两个人**。
+       拆了要给同一本书记两次，而「这本书到底是谁写的」系统里没有答案；
+       合成一条至少不丢人、也不把两个人错并成一个人。
+       代价是这条进不了榜 —— 页面上原样显示，看得见。
+
+    返回空串表示「没有可用的作者名」，调用方把它记进 `missing_author_count`，
+    **不是**记成一个叫「未知」的作者（那会变成一个永远第一名的兜底桶）。
+    """
+    s = (raw or '').strip()
+    if not s:
+        return ''
+    s = _AUTHOR_SPLIT_RE.split(s)[0]
+    s = _AUTHOR_NATIONALITY_RE.sub('', s)
+    s = _AUTHOR_ROLE_RE.sub('', s.strip())
+    return s.strip(' 　.,，。:：-—')
 
 
 class FocusSwitchError(Exception):
@@ -93,6 +141,111 @@ class BookService:
             'year_stats': year_stats,
             'recommend_stats': recommend_stats,
             'depth_stats': depth_stats,
+        }
+
+    # ── 作者榜 ────────────────────────────────────────────
+    @staticmethod
+    def author_ranking():
+        """按作者聚合「已读」的书 → 一张能答「谁的书值得追」的榜。
+
+        🔴 这个接口**既是榜单也是补全源**（录入作者时的候选名），
+           所以 `authors` 里不带任何只有页面才知道的字段。
+
+        🔴 归一化只在**聚合时**做，不写回 `book_read_list.author`。
+           把 `[美] 布赖恩·费瑟斯通豪` 改成 `布赖恩·费瑟斯通豪` 是**改用户数据**，
+           要不要改、改哪几条由用户决定（一览表在出参 `dirty` 里给线索）。
+           自动 UPDATE 会让「原文到底怎么写的」永久消失。
+
+        口径（改这里就是改全站，页面不许重算）：
+        · 分母 = `status in (finished, abandoned)`；待读 / 在读 / 搁置**不算读过**
+        · 平均分只在 `recommend` 1–5 里求平均；`0` 是「禁止阅读」，是判决不是分数，
+          排除出平均、单列 `banned_count`（**不静默丢掉**）
+        · 排序：进榜（≥2 本）在前 → 平均分降序 → 本数降序 → 名字
+        · 平均分为 `None`（全没评分）排在同组末尾，**不是 0 分**
+        """
+        qs = (
+            Book.objects
+            .filter(status__in=AUTHOR_READ_STATUS)
+            .only('bid', 'btitle', 'author', 'recommend', 'status', 'readDate')
+            .order_by('-readDate', '-bid')
+        )
+
+        grouped = defaultdict(list)
+        missing_author = 0
+        read_total = 0
+        rated_all = []
+        dirty = []          # 原文 ≠ 归一化名 ⇒ 建议手改的条（只报不改）
+
+        for book in qs:
+            read_total += 1
+            score = book.recommend
+            if score and score > 0:
+                rated_all.append(score)
+            raw = (book.author or '').strip()
+            name = normalize_author(raw)
+            if not name:
+                missing_author += 1
+                continue
+            if raw != name:
+                dirty.append({
+                    'bid': book.bid, 'btitle': book.btitle,
+                    'author': raw, 'normalized': name,
+                })
+            grouped[name].append(book)
+
+        authors = []
+        for name, books in grouped.items():
+            rated = [b.recommend for b in books if b.recommend and b.recommend > 0]
+            authors.append({
+                'name': name,
+                'read_count': len(books),
+                'finished_count': sum(1 for b in books if b.status == Book.STATUS_FINISHED),
+                'abandoned_count': sum(1 for b in books if b.status == Book.STATUS_ABANDONED),
+                'rated_count': len(rated),
+                'banned_count': sum(1 for b in books if b.recommend == 0),
+                # `None` 表示「一本都没评分」，前端显示 `—`；不是 0 分
+                'avg_recommend': round(sum(rated) / len(rated), 1) if rated else None,
+                'best_recommend': max(rated) if rated else None,
+                'books': [
+                    {
+                        'bid': b.bid,
+                        'btitle': b.btitle,
+                        'author': b.author,          # 原文，归一化后的名字只用于聚合
+                        'recommend': b.recommend,
+                        'status': b.status,
+                        'readDate': b.readDate,
+                    }
+                    for b in books
+                ],
+            })
+
+        def sort_key(item):
+            qualified = item['read_count'] >= AUTHOR_RANK_MIN_BOOKS
+            avg = item['avg_recommend']
+            return (
+                0 if qualified else 1,          # 进榜的永远在前
+                0 if avg is not None else 1,    # 没评分的排同组末尾
+                -(avg or 0),
+                -item['read_count'],
+                item['name'],
+            )
+
+        authors.sort(key=sort_key)
+        qualified_count = sum(1 for a in authors if a['read_count'] >= AUTHOR_RANK_MIN_BOOKS)
+
+        return {
+            'min_books': AUTHOR_RANK_MIN_BOOKS,
+            'summary': {
+                'read_total': read_total,
+                'author_count': len(authors),
+                'qualified_count': qualified_count,
+                'single_count': len(authors) - qualified_count,
+                'missing_author_count': missing_author,
+                'avg_recommend': round(sum(rated_all) / len(rated_all), 1) if rated_all else None,
+                'rated_total': len(rated_all),
+            },
+            'dirty': sorted(dirty, key=lambda d: d['bid']),
+            'authors': authors,
         }
 
     @staticmethod

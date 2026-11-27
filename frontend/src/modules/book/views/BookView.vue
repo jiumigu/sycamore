@@ -6,6 +6,10 @@
         <el-tag type="primary" class="module-tag">知识沉淀</el-tag>
       </div>
       <div class="header-actions">
+        <el-button @click="goAuthors">
+          <el-icon><Trophy /></el-icon>
+          作者榜
+        </el-button>
         <el-button @click="goCharts">
           <el-icon><DataAnalysis /></el-icon>
           图形分析
@@ -489,7 +493,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   Search, Refresh, Plus, Delete, Edit, Document, Check, Star, Calendar, RefreshRight, DataAnalysis,
-  QuestionFilled, ArrowDown,
+  QuestionFilled, ArrowDown, Trophy,
 } from '@element-plus/icons-vue'
 import { useBookStore } from '../stores/bookStore'
 import { getPresetByType } from '@/shared/api/coreApi'
@@ -722,6 +726,10 @@ async function fetchStats() {
 
 function goCharts() {
   router.push('/books/charts')
+}
+
+function goAuthors() {
+  router.push('/books/authors')
 }
 
 // ── 一本书闸门 ────────────────────────────────────────────────

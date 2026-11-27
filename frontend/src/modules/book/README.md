@@ -1,14 +1,15 @@
 # Book — 书籍阅读前端
 
-> 文档对齐 v3.64.81 ｜ 最后核对 2026-11-18
+> 文档对齐 v3.64.96 ｜ 最后核对 2026-11-21
 
 | 文件/组件 | 职责 |
 |-----------|------|
 | `BookView.vue` | 主页（当前这本横条 + 筛选 + 列表 + 统计卡 + 编辑弹窗 + 换书弹窗 + 批量工具条） |
 | `BookChartView.vue` | 阅读图形分析（年度统计与类型分布） |
+| `BookAuthorsView.vue` | 作者榜（`/books/authors`，不进侧栏，入口在主页页头） |
 | `bookStore.ts` | Pinia 状态管理 |
 | `bookApi.ts` | API 调用封装 |
-| `bookTypes.ts` | 类型定义 + `STATUS_OPTIONS` / `STATUS_LABELS` / `STATUS_TAG_TYPE` |
+| `bookTypes.ts` | 类型定义 + `STATUS_OPTIONS` / `STATUS_LABELS` / `STATUS_TAG_TYPE` / `recommendText` |
 
 ## 状态：三张表，一份口径（v3.64.79）
 
@@ -40,3 +41,20 @@ STATUS_TAG_TYPE  key → el-tag type（灰 / 蓝 / 蓝 / 绿 / 橙 / 红）
   弹窗里搜一次，背后的表格就被换成搜索结果，而筛选条还写着原来的条件。
 - 下拉里那一行是「书名 / 作者 · `status_display`」——中文词由后端给，
   前端不查 `STATUS_LABELS`（同一件事在两个地方各译一遍，早晚不一致）。
+
+## 作者榜：门槛与排序都在后端（v3.64.96）
+
+`GET /books/authors/` 一次给全（不分页）：`summary` + `authors[]` + `dirty[]`。
+页面只做三件事 —— 按 `summary.qualified_count` 切片分两组、渲染、展开书目。
+
+- 🔴 **前端不重算「≥2 本」**。门槛是 `min_books`（后端 `AUTHOR_RANK_MIN_BOOKS`），
+  前端若自己写 `read_count >= 2`，改门槛时必然漏一处 —— 而漏了不报错，
+  只是榜上多/少几个人，没人会发现。
+- 🔴 **不许再排序**。`authors[]` 已按「进榜在前 → 平均分降序 → 本数降序 → 名字」排好。
+- 🔴 `avg_recommend === null` 是「一本都没评分」，显示 `—`；`0` 是「禁止阅读」，
+  不进平均分（`recommendText()` 是这两个词唯一的翻译处）。
+- 🔴 榜上显示的是 `name`（**化简名**：去国籍前缀 / `著` 后缀 / 译者），
+  点开书目显示的是 `books[].author`（**原文**）。两者不同是正常的 ——
+  归一化只在聚合时发生，**没有写库**，所以书页上仍是原文。
+- `dirty[]` 是「原文 ≠ 化简名」的清单，只报不改；要不要合并由用户逐条改。
+- 只读 1 本的作者**单列一段、不排名次**，不是隐藏：藏了会让人以为那些书丢了。

@@ -14,5 +14,7 @@ urlpatterns = [
     path('reading-focus/', views.ReadingFocusView.as_view()),
     path('reading-focus/candidates/', views.ReadingFocusCandidatesView.as_view()),
     path('reading-focus/switch/', views.ReadingFocusSwitchView.as_view()),
+    # 同理：`/authors/` 若排在 router 后面会被当成 pk='authors' 的详情请求
+    path('authors/', views.BookAuthorRankingView.as_view()),
     path('', include(router.urls)),
 ]
