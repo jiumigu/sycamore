@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 RELATION_QUIET_DAYS = 90      # 关系互动静默超过这么多天 → 提醒
 GOAL_STALL_PROGRESS = 40      # 进度低于这个数
 GOAL_STALL_ELAPSED = 0.5      # 且时间已过这个比例 → 报警
-DAMS_UNORGANIZED = 50         # 待整理文件超过这个数 → 提醒
+DAMS_UNJUDGED_DIRS = 30      # 待判决**目录**超过这个数 → 提醒（单位是目录，不是文件）
 GENERATE_THROTTLE_SECONDS = 30 * 60
 
 THROTTLE_KEY = 'core.notification.generate.last'
@@ -137,19 +137,27 @@ class NotificationService:
 
     @staticmethod
     def check_dams():
-        """数字资产：待整理文件过多 → 提醒。"""
-        from apps.dams.models import DamsFileResource
+        """数字资产：待判决目录过多 → 提醒。
 
-        unorganized = DamsFileResource.objects.filter(is_organized=False).count()
-        if unorganized <= DAMS_UNORGANIZED:
-            return {'check': 'dams', 'state': 'ok', 'unorganized': unorganized}
+        🔴 v3.66.1 改判后的口径：数的是**目录**（`dams_resource`），不是文件。
+           旧表 `dams_file_resource` 已退役；本检查原先直接 import 它数
+           `is_organized=False`，是退役的最后一个阻挡点。
+           计数走 `dams.services.unjudged_count()` —— 与概览 KPI 同一份实现，
+           这里不自己写一遍 `.filter(...).count()`。
+        """
+        from apps.dams.services import unjudged_count
+
+        unjudged = unjudged_count()
+        if unjudged <= DAMS_UNJUDGED_DIRS:
+            return {'check': 'dams', 'state': 'ok', 'unjudged': unjudged}
         _, created = _upsert(
             'dams', None, 'reminder',
-            f'有 {unorganized} 个文件待整理',
-            f'数字资产中有 {unorganized} 个文件尚未标记为已整理（阈值 {DAMS_UNORGANIZED}）',
+            f'有 {unjudged} 个目录待判决',
+            f'数字资产里有 {unjudged} 个目录一次都没判过（阈值 {DAMS_UNJUDGED_DIRS}）。'
+            '判决单位是目录 —— 不用对每个文件下判断。',
             '/dams',
         )
-        return {'check': 'dams', 'state': 'alerted', 'unorganized': unorganized,
+        return {'check': 'dams', 'state': 'alerted', 'unjudged': unjudged,
                 'created': created}
 
     @staticmethod

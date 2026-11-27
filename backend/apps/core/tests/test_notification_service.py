@@ -149,24 +149,51 @@ def test_goals_without_ledger_are_skipped():
 
 
 # ══════════════════════════════════════════════════════════
-# 数字资产：字段名（is_organized 而不是 organize_status）
+# 数字资产：v3.66.1 起数**目录**（旧表 dams_file_resource 已退役）
 # ══════════════════════════════════════════════════════════
 
 @pytest.mark.django_db
-def test_dams_check_uses_real_field():
-    """旧实现在 `organize_status='pending'` 上炸，被 `except: pass` 吞掉。
+def test_dams_check_counts_unjudged_dirs():
+    """口径 = `dams_resource` 里自己没判过的目录。
 
-    这条测试只要不抛异常、且能按 `is_organized` 计数就说明字段对了。
+    沿革：旧实现①在 `organize_status` 上炸（字段不存在），②改成数旧表
+    `is_organized=False`；旧表退役后③改成 `dams.services.unjudged_count()`，
+    与概览 KPI 同一份实现。调 services 而不是在这里自己 `.count()`，
+    就是为了不让同一个数出现第二把尺子。
     """
-    from apps.dams.models import DamsFileResource
+    from apps.dams.models import DamsMedia, DamsResource
 
+    media = DamsMedia.objects.create(name='测试盘')
     for i in range(3):
-        DamsFileResource.objects.create(name=f'f{i}', path=f'/tmp/f{i}', user_id=1)
+        DamsResource.objects.create(media=media, rel_path=f'dir{i}')
+    DamsResource.objects.create(
+        media=media, rel_path='judged', verdict='keep', title_key='judged',
+    )
 
     out = NotificationService.check_dams()
     assert out['check'] == 'dams'
     assert out['state'] == 'ok'
-    assert out['unorganized'] == 3
+    assert out['unjudged'] == 3, '判过的目录不能算进来'
+
+
+@pytest.mark.django_db
+def test_dams_check_alerts_over_threshold():
+    """超过阈值才提醒，且同一来源只留一条（幂等）。"""
+    from apps.core.notification_service import DAMS_UNJUDGED_DIRS
+    from apps.dams.models import DamsMedia, DamsResource
+
+    media = DamsMedia.objects.create(name='大盘')
+    DamsResource.objects.bulk_create([
+        DamsResource(media=media, rel_path=f'd{i}')
+        for i in range(DAMS_UNJUDGED_DIRS + 1)
+    ])
+
+    first = NotificationService.check_dams()
+    second = NotificationService.check_dams()
+
+    assert first['state'] == 'alerted'
+    assert second['state'] == 'alerted'
+    assert Notification.objects.filter(source_module='dams').count() == 1
 
 
 # ══════════════════════════════════════════════════════════

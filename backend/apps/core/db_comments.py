@@ -396,14 +396,6 @@ COLUMN_COMMENT_OVERRIDES = {
     'reward_transaction.balance_before': '交易前余额（元）—— 落库快照，用来逐笔对账',
     'reward_transaction.balance_after': '交易后余额（元）—— 落库快照',
 
-    # ── 文件资源 ────────────────────────────────────────
-    'dams_file_resource.path': '完整路径 —— 绝对路径；本表只是索引，不搬动也不删除文件',
-    'dams_file_resource.file_category': '文件分类 —— 取值见 constants.FILE_CATEGORY_CHOICES',
-    'dams_file_resource.access_count': '访问次数 —— 由访问日志累计得出',
-    'dams_file_resource.folder_depth': '文件夹深度 —— 由路径算出的层级数',
-    'dams_file_resource.parent_folder': '父文件夹 —— 由路径截取，便于按目录筛',
-    'dams_file_resource.is_duplicate': '是否重复 —— 只是标记，不代表会被删除或合并',
-
     # ── 收件箱 ──────────────────────────────────────────
     'inbox_item.target_type': '目标模块类型 —— 与「目标模块 ID」合起来指向转过的那条记录；空 = 还没处理',
     'inbox_item.completion_note': '完成备注 —— 状态是「已完成」时才填',

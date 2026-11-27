@@ -5,7 +5,7 @@ class DamsConfig(AppConfig):
     default_auto_field = 'django.db.models.AutoField'
     name = 'apps.dams'
     label = 'dams'
-    verbose_name = '数字资产管理'
+    verbose_name = '数字资产'
 
     def ready(self):
         pass
