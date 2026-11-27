@@ -13,14 +13,13 @@
 from django.db.utils import OperationalError, ProgrammingError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from django.utils.dateparse import parse_date
 from rest_framework import status as http
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import readers, services, today
+from . import readers, services
 from .constants import (
     DIRECTION_CHOICES, MONTHLY_QUESTION_COUNT, PERIOD_STATUS_CHOICES,
     PERIOD_STATUS_LABEL, PERIOD_TYPE_CHOICES, PERIOD_TYPE_PREFIX,
@@ -30,16 +29,16 @@ from .constants import (
     STAGE_KIND_CHOICES, STAGE_KIND_RECORD, STAGE_KIND_RUN,
 )
 from .models import (
-    SelfRunCheckin, SelfRunDayCell, SelfRunMetric, SelfRunMetricLog,
+    SelfRunCheckin, SelfRunMetric, SelfRunMetricLog,
     SelfRunMetricPlan, SelfRunPeriod, SelfRunStage, SelfRunTemplate,
 )
 from .serializers import (
-    CheckinInputSerializer, DayCellInputSerializer, DayCellPatchSerializer,
+    CheckinInputSerializer,
     FROZEN_PERIOD_FIELDS, HeartbeatSerializer,
     MetricPatchSerializer, MetricPreviewSerializer, PauseSerializer,
     PeriodCloseSerializer, PeriodReviewSerializer, PlanSetSerializer,
     ReasonSerializer, RecordStageInputSerializer, RecordStagePatchSerializer,
-    ReopenSerializer, SelfRunCheckinSerializer, SelfRunDayCellSerializer,
+    ReopenSerializer, SelfRunCheckinSerializer,
     SelfRunMetricLogSerializer, SelfRunMetricPlanSerializer, SelfRunMetricSerializer,
     SelfRunPeriodListSerializer,
     SelfRunPeriodSerializer, SelfRunStageSerializer, SelfRunTemplateSerializer,
@@ -768,8 +767,53 @@ class PeriodListView(SelfRunBaseView):
         ).data)
 
 
+class PeriodPendingView(SelfRunBaseView):
+    """**只读**：欠归档的期 —— 「忘了归档」这件事的唯一入口。
+
+    🔴 为什么只读：这个模块的约定是 `GET` 不写库（见 `api/selfrunApi.ts` 顶部）。
+       归档会**永久定格**一期结论，这种动作绝不能藏在一个可能被预取、
+       被浏览器重放、被 F12 刷新触发的 GET 里。写走 `POST /periods/auto-close/`。
+    """
+
+    def get(self, request):
+        items = services.pending_periods()
+        return Response({
+            'pending': [
+                {
+                    **item,
+                    'period_start': item['period_start'].isoformat(),
+                    'period_end': item['period_end'].isoformat(),
+                }
+                for item in items
+            ],
+            'written': {},
+        })
+
+
+class PeriodAutoCloseView(SelfRunBaseView):
+    """到期自动归档 —— 显式的 `POST`，跑一次 `auto_close_due()`。
+
+    🔴 为什么不能省掉这个端点、让前端自己逐期 `POST /periods/close/`：
+       「哪些期该补」的判据（已结束 / 有数据 / 不是整期读不到）只在服务层一处，
+       前端若自己挑，就会长出第二份口径。
+    🔴 开关是阶段上的 `auto_close_missed`（默认关）：关着 ⇒ 这里什么都不写，
+       返回空列表 —— 不是错误。
+    """
+
+    def post(self, request):
+        result = services.auto_close_due()
+        return Response({
+            'closed': result['closed'],
+            'skipped': result['skipped'],
+            'written': _written(selfrun_period=len(result['closed'])),
+        })
+
+
 class PeriodCloseView(SelfRunBaseView):
-    """归档 = 定格。🔴 **系统不自动归档** —— 归不归档是你的动作（V3）。
+    """归档 = 定格。🔴 **系统不主动替你归档** —— 归不归档是你的动作（V3）。
+
+    唯一的例外是阶段上显式打开「到期自动归档」：它走
+    `services.auto_close_due()`（只补周、只补看得见的那些），不经过这里。
 
     🔴 已归档的周期再次归档 ⇒ **409**（不静默覆盖）。
     """
@@ -1055,104 +1099,6 @@ class RunwayView(SelfRunBaseView):
 
     def get(self, request):
         return Response({**readers.runway_reading(), 'written': {}})
-
-
-# ══════════════════════════════════════════════════════════════
-# 「今天」四格（v3.64.75）—— 每天第一屏，但**不是** T1～T4 里的任何一段
-#
-# 🔴 它不依赖阶段：没有阶段的人早上起来同样「不知道今天该干哪件」，
-#    而这一页读的是 goals / inbox / works / book，与 KPI 无关。
-#    所以这两个接口**不看** `get_open_stage()`，也不写库。
-# ══════════════════════════════════════════════════════════════
-
-class TodayView(SelfRunBaseView):
-    """`GET /api/selfrun/today/` —— 今日页首屏。🔴 不写库。
-
-    四格的计数照算（早上打开要能看见「播种 3 件 / 疏苗 16 件」）；
-    今天定了档就带上 `cell`（含那一格的候选），没定就 `null`。
-    """
-
-    def get(self, request):
-        return Response({**today.build_today(), 'written': {}})
-
-
-class DayCellListCreateView(SelfRunBaseView):
-    """`POST /api/selfrun/day-cells/` —— 定档（一天一格）。
-
-    🔴 同日重复 → **409**，不改幂等更新：那样「今天改过没有」就无痕了，
-       而这一天只有一格，改没改过就是这件事的全部信息。
-       ⚠️ 409 只带 `cell_id`（不带整条 cell）—— 前端收到后一律重取今日页，
-          少一份手搓的序列化副本要维护。
-    """
-
-    def post(self, request):
-        ser = DayCellInputSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        d = ser.validated_data
-        cell = services.create_day_cell(
-            cell_date=d.get('cell_date') or timezone.localdate(),
-            quadrant=d['quadrant'],
-            note=d.get('note') or '',
-        )
-        return Response({
-            'cell': SelfRunDayCellSerializer(cell).data,
-            'written': _written(selfrun_day_cell=1),
-        }, status=http.HTTP_201_CREATED)
-
-
-class DayCellDetailView(SelfRunBaseView):
-    """`PATCH /api/selfrun/day-cells/<id>/` —— 改档 / 结算。
-
-    两种用法靠字段区分：传 `quadrant` 只能改**当天**（跨天 400 `locked`）；
-    传 `outcome` 给 7 天窗口。风干格传 `outcome` → 400 `rest_not_settled`。
-    """
-
-    def patch(self, request, pk):
-        cell = get_object_or_404(SelfRunDayCell, pk=pk)
-        ser = DayCellPatchSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        cell, changed = services.update_day_cell(
-            cell,
-            quadrant=ser.validated_data.get('quadrant'),
-            outcome=ser.validated_data.get('outcome'),
-        )
-        return Response({
-            'cell': SelfRunDayCellSerializer(cell).data,
-            'changed': changed,
-            'written': _written(selfrun_day_cell=1 if changed else 0),
-        })
-
-
-class DayWeekView(SelfRunBaseView):
-    """`GET /api/selfrun/day-cells/week/?end=2026-11-18` —— 7 格色带。
-
-    存在理由：色带在**两个页面**出现（今日页 / 本周状态页），而本周状态页
-    翻到历史周时要画的是**那一周**，不是「最近 7 天」。
-
-    · `end` 缺省今天
-    · `end` 是未来 → 400 `future_end`（未来的格子还没走过，画上去就是留白，
-      而留白在这条色带上已经有「没定档」这个含义了 —— 两个含义一个样子）
-    · `end` 格式不对 → 400 `bad_end`。**不静默回落到今天**：那会让前端
-      看到另一段时间却毫无信号（本项目最贵的一类 bug）
-    """
-
-    def get(self, request):
-        raw = (request.query_params.get('end') or '').strip()
-        day = timezone.localdate()
-        if raw:
-            parsed = parse_date(raw)
-            if parsed is None:
-                return Response(
-                    {'detail': f'日期格式应为 YYYY-MM-DD，收到「{raw}」', 'code': 'bad_end'},
-                    status=http.HTTP_400_BAD_REQUEST,
-                )
-            if parsed > day:
-                return Response(
-                    {'detail': '还没有未来的格子', 'code': 'future_end'},
-                    status=http.HTTP_400_BAD_REQUEST,
-                )
-            day = parsed
-        return Response({**today.build_week_payload(day), 'written': {}})
 
 
 class OverviewView(SelfRunBaseView):

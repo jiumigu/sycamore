@@ -17,27 +17,23 @@
         <!-- ⚠️ 账本页不显示这个状态标签：页头此刻说的是要看的那个**长阶段**，
              而 `stage` 指的是「正在跑的那个小阶段」—— 两者不是一回事，
              并排放在一行会被读成同一个阶段的两个状态。长阶段自己的状态在账本卡里。 -->
-        <!-- ⚠️ 「今天」页不显示阶段状态与区间：那一页不参与 KPI，
-             把阶段口径摆上去等于暗示「今天选的格子也要被考核」。 -->
-        <el-tag v-if="stage && !isLedger && !isToday" size="small" :type="stageTagType" effect="plain">{{ stage.status_display }}</el-tag>
+        <el-tag v-if="stage && !isLedger" size="small" :type="stageTagType" effect="plain">{{ stage.status_display }}</el-tag>
         <!-- 🔴 区间必须在页头：它下面每一块的数字都落在这一段里
              （「计入 2 周 + 2 残缺」就是阶段起于周中造成的）。
              曾经这里只印 `days_label`，而那时它的未开始分支是「未开始 · 11-01 起」
              —— 整页**只有起点、没有终点**。 -->
-        <span v-if="stage && !isLedger && !isToday" class="sh-sub">
+        <span v-if="stage && !isLedger" class="sh-sub">
           {{ stage.name }} · {{ stage.range_label }} · {{ stage.days_label }} · {{ stage.metric_count }} 条 KPI
         </span>
       </div>
       <div class="header-actions">
-        <el-button v-if="heartbeat?.message && !isLedger && !isToday" text size="small" @click="doHeartbeat">
+        <el-button v-if="heartbeat?.message && !isLedger" text size="small" @click="doHeartbeat">
           <el-icon><Bell /></el-icon>{{ heartbeat.message }}
         </el-button>
-        <!-- 暂停/恢复是对「正在跑的那个阶段」的动作，账本页与「今天」页都不提供：
-             账本不碰 KPI、不碰阶段状态；今天页与阶段无关（没有阶段也要能用）。 -->
-        <el-button v-if="!isLedger && !isToday && stage && stage.status === 'active'" size="small" @click="pauseVisible = true">
+        <el-button v-if="!isLedger && stage && stage.status === 'active'" size="small" @click="pauseVisible = true">
           暂停阶段
         </el-button>
-        <el-button v-else-if="!isLedger && !isToday && stage && stage.status === 'paused'" size="small" type="success" @click="doResume">
+        <el-button v-else-if="!isLedger && stage && stage.status === 'paused'" size="small" type="success" @click="doResume">
           恢复
         </el-button>
         <el-button size="small" @click="reload">刷新</el-button>
@@ -83,7 +79,7 @@
             印一句「属于：无」比不印更糊涂。 -->
     <!-- ⚠️ 「今天」页不显示：它读的是 goals / inbox / works / book，与这段路无关，
          点「返回」会把人带去一个跟今天要做的事没有关系的页面。 -->
-    <div v-if="stage?.parent && !isToday" class="sh-parent">
+    <div v-if="stage?.parent" class="sh-parent">
       <el-button link size="small" class="sh-parent-back" @click="goParent">
         <el-icon><ArrowLeft /></el-icon>返回「{{ stage.parent_name }}」
       </el-button>
@@ -101,7 +97,7 @@
          🔴 「今天」页不摆：四格明确**不参与任何判定**，而这两把尺子写着
             「周量有没有在动、月量动出结果没有」—— 并排摆着，读起来就是
             「今天选的格子也要被考核」。口径矛盾的暗示比不显示更糟。 -->
-    <template v-if="stage && !isToday">
+    <template v-if="stage">
       <div class="sh-rulers">
         <div
           v-for="r in rulers" :key="r.type"
@@ -131,16 +127,6 @@
             否则一进页面 6 个面板会把接口全打一遍。
     -->
     <el-tabs v-model="activeTab" class="sh-tabs" @tab-click="onTabClick">
-      <!-- ⓪ 今天（T0，v3.64.75）—— **每天用的那一格，所以排第一**。
-           位置判据是读频率（高频在前），不是生命周期顺序：它读的是
-           goals / inbox / works / book，**与阶段无关**，没有阶段的人照样要用。
-           ⚠️ 它不参与 KPI：四格是当天主调，六词是事后归因，两把尺子不互为输入。
-           ⚠️ `/selfrun` 的 redirect 仍指向 `week` —— 改默认落地页会让
-              「点开自我运转」的肌肉记忆失效（见 router 里的注释）。 -->
-      <el-tab-pane label="今天" name="today" lazy>
-        <TodayPanel />
-      </el-tab-pane>
-
       <!-- ① 制定配置（T1）—— 生命周期的第一段，唯一能「从零开始」的地方。
 
            🔴 这一页是「配置总台」，**主视图只留一块**（用户 2026-10-13 二轮拍板）：
@@ -389,7 +375,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { TabsPaneContext } from 'element-plus'
 import { ArrowLeft, Bell, QuestionFilled } from '@element-plus/icons-vue'
 import PeriodPanel from './PeriodPanel.vue'
-import TodayPanel from './TodayPanel.vue'
 import PeriodTargetsPanel from './PeriodTargetsPanel.vue'
 import ReviewPanel from './ReviewPanel.vue'
 import StageSummaryPanel from './StageSummaryPanel.vue'
@@ -420,7 +405,6 @@ type SetupView = 'kpi' | 'templates' | 'targets' | 'logs' | 'stages'
  *  ⚠️ 「制定配置」的页内子页面也映射回 `setup` ——
  *     点进去时页签仍亮「制定配置」（那是它们的父页）。 */
 const TAB_OF_ROUTE: Record<string, string> = {
-  'selfrun-today': 'today',
   'selfrun-setup': 'setup',
   'selfrun-setup-templates': 'setup',
   'selfrun-setup-targets': 'setup',
@@ -517,17 +501,6 @@ const editable = computed(() => !!stage.value && stage.value.status !== 'closed'
  */
 const pageTitle = computed(() => (route.meta.title as string | undefined) || '自我运转')
 
-/**
- * 现在在「今天」这一页（T0）。
- *
- * 🔴 它决定了页头要**收掉**哪些东西：阶段状态、阶段区间、面包屑、两把尺子、
- *    心跳与暂停。原因不是「不好看」，是**口径矛盾** ——
- *    两把尺子写着「周量有没有在动、月量动出结果没有」，四格却明确
- *    **不参与任何判定**；并排摆着，读起来就是「今天选的格子也要被考核」。
- *    这一页只讲一件事：今天走哪一格。
- * ⚠️ 只收页头，不收页签：页签是「去别的页」的路，收了等于把人关在这页。
- */
-const isToday = computed(() => route.name === 'selfrun-today')
 
 /** 切子页 = 走路由（不另存状态）。页签、页头两把尺子、空态里的按钮都走这一条。 */
 function goTab(tab: string) {

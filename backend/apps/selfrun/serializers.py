@@ -11,13 +11,13 @@
 from rest_framework import serializers
 
 from .constants import (
-    AGG_CHOICES, DAY_OUTCOME_CHOICES, DAY_QUADRANT_CHOICES, DIRECTION_CHOICES,
+    AGG_CHOICES, DIRECTION_CHOICES,
     METRIC_STATUS_CHOICES, PAUSE_REASON_CHOICES,
     PERIOD_STATUS_CHOICES, PERIOD_TYPE_CHOICES, PLAN_SCOPE_CHOICES,
     SOURCE_KIND_CHOICES, STAGE_STATUS_CHOICES,
 )
 from .models import (
-    SelfRunCheckin, SelfRunDayCell, SelfRunMetric, SelfRunMetricLog,
+    SelfRunCheckin, SelfRunMetric, SelfRunMetricLog,
     SelfRunMetricPlan, SelfRunPeriod, SelfRunStage, SelfRunTemplate,
 )
 
@@ -151,6 +151,7 @@ class SelfRunPeriodSerializer(serializers.ModelSerializer):
             'stage', 'period_type', 'period_key', 'period_start', 'period_end',
             'is_partial', 'status', 'readings', 'config_fingerprint',
             'skipped_metric_ids', 'closed_at', 'is_backfilled', 'backfilled_at',
+            'auto_closed',
             'reopened_at', 'reopen_count', 'reopen_reason', 'review_edits',
             'created_at', 'updated_at',
         )
@@ -282,10 +283,15 @@ class MetricPatchSerializer(serializers.Serializer):
 
 
 class StagePatchSerializer(serializers.Serializer):
-    """阶段只能改 `note` / `end_date`（`start_date` 只读）。"""
+    """阶段只能改 `note` / `end_date` / `auto_close_missed`（`start_date` 只读）。
+
+    🔴 `auto_close_missed` 是**开关**，不是归档动作本身：打开它只是允许
+       `auto_close_due()` 在你打开页面时补周 —— 不打开，一条都不会自动归档。
+    """
 
     note = serializers.CharField(max_length=200, required=False, allow_blank=True)
     end_date = serializers.DateField(required=False, allow_null=True)
+    auto_close_missed = serializers.BooleanField(required=False)
 
 
 class RecordStageInputSerializer(serializers.Serializer):
@@ -445,50 +451,6 @@ class PlanSetSerializer(serializers.Serializer):
     goal_why = serializers.CharField(max_length=200, required=False, allow_blank=True)
     floor_why = serializers.CharField(max_length=200, required=False, allow_blank=True)
     note = serializers.CharField(max_length=200, required=False, allow_blank=True)
-
-
-# ══════════════════════════════════════════════════════════════
-# 日结（「今天」四格）—— v3.64.76
-# ══════════════════════════════════════════════════════════════
-
-class SelfRunDayCellSerializer(serializers.ModelSerializer):
-    """一条日结。
-
-    🔴 `outcome=''` = **还没结算**，不是「没成」。前端按空串分流，
-       不许用 `!outcome` 把「没结算」和「没成」当同一件事。
-    """
-
-    quadrant_label = serializers.CharField(source='get_quadrant_display', read_only=True)
-    outcome_label = serializers.CharField(source='get_outcome_display', read_only=True)
-
-    class Meta:
-        model = SelfRunDayCell
-        fields = (
-            'id', 'cell_date', 'quadrant', 'quadrant_label',
-            'outcome', 'outcome_label', 'note', 'is_backfilled',
-            'created_at', 'updated_at',
-        )
-        read_only_fields = fields
-
-
-class DayCellInputSerializer(serializers.Serializer):
-    """定档入参。`cell_date` 省略 = 今天（由视图填 `timezone.localdate()`）。"""
-
-    cell_date = serializers.DateField(required=False, allow_null=True)
-    quadrant = serializers.ChoiceField(choices=DAY_QUADRANT_CHOICES)
-    note = serializers.CharField(required=False, allow_blank=True, max_length=200)
-
-
-class DayCellPatchSerializer(serializers.Serializer):
-    """改档 / 结算入参。
-
-    🔴 两个字段**都不给默认值**：`outcome` 一旦有默认值，「只传 quadrant」
-       的请求就会顺手把结算改成那个默认值（静默改口径，页面上看不出来）。
-       两个都没传 ⇒ 服务层报 `empty_patch`。
-    """
-
-    quadrant = serializers.ChoiceField(choices=DAY_QUADRANT_CHOICES, required=False)
-    outcome = serializers.ChoiceField(choices=DAY_OUTCOME_CHOICES, required=False)
 
 
 # 供视图层复用的清单（避免两处各写一份）

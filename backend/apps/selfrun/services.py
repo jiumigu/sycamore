@@ -22,9 +22,6 @@ from django.utils import timezone
 
 from .constants import (
     BACKFILL_WARN_DAYS,
-    DAY_CELL_BACKFILL_DAYS,
-    DAY_CELL_SETTLE_DAYS,
-    DAY_QUADRANT_LABEL,
     MODULE_VALUE_WHITELIST,
     MONTHLY_QUESTION_COUNT,
     MONTHLY_QUESTION_KEYS,
@@ -44,7 +41,7 @@ from .constants import (
     TARGET_SOURCE_SINGLE,
 )
 from .models import (
-    SelfRunCheckin, SelfRunDayCell, SelfRunMetric, SelfRunMetricLog,
+    SelfRunCheckin, SelfRunMetric, SelfRunMetricLog,
     SelfRunMetricPlan, SelfRunPeriod, SelfRunPoolInject, SelfRunStage,
     SelfRunTemplate,
 )
@@ -1605,24 +1602,114 @@ def heartbeat_state(stage):
 # T3 · 复盘（唯一大量写库的阶段，写完后只读）
 # ══════════════════════════════════════════════════════════════
 
-def _nearest_previous_period_key(stage, period_type):
-    """给「补归档」用：返回 `stage` 下**最近一个还没归档**的周期 key（若在追补）。"""
+def pending_periods(stage=None, period_types=('weekly', 'monthly'), lookback=26):
+    """欠归档的期：从「最近归档之后」到「上一期」为止，**不含正在进行的这一期**。
+
+    每项：`{period_type, period_key, period_start, period_end, days_over, needs_answers}`，
+    按结束时间正序（最老的在前）。
+
+    🔴 为什么不含本期：本期还没走完，归档它等于把半周当整周
+       （`is_partial` 只认「阶段起点晚于本期起点」，认不了「今天还没过完」）。
+    🔴 为什么按「库里有没有归档行」倒推、而不是从阶段起点逐期枚举：
+       阶段里可能有**故意不归档**的段落（停用、空档），从起点枚举会把它们全变成欠账。
+       判据只有一条：已经结束、且库里没有 `closed_at`。
+    🔴 `days_over` 从 `period_end` 算（半开区间）：期结束当天 = 0，隔天才算欠 1 天。
+    🔴 `needs_answers` 只对月度有意义：档位只来自三问，没答完后端会拒绝归档
+       （`close_period` 里 400），所以这里要提前告诉前端「先把三问答了」。
+    """
+    stage = stage or get_open_stage()
+    if stage is None:
+        return []
     today = timezone.localdate()
-    start, end, key = period_range(period_type, today)
-    # 若当前周期还没结束（今天就在周期内），则上一个周期的 key 才算「该归档了」
-    if period_type == 'weekly':
-        prev_ref = start - dt.timedelta(days=1)
-    else:
-        prev_ref = start - dt.timedelta(days=1)
-    _, _, prev_key = period_range(period_type, prev_ref)
-    return prev_key
+    out = []
+    for ptype in period_types:
+        cur_start, _cur_end, _cur_key = period_range(ptype, today)
+        rows = {
+            p.period_key: p
+            for p in SelfRunPeriod.objects.filter(stage=stage, period_type=ptype)
+        }
+        answered_map = {}
+        if ptype == 'monthly':
+            for key, row in rows.items():
+                _total, answered = monthly_answer_stats(row.answer_sheet)
+                answered_map[key] = answered
+
+        ref = cur_start - dt.timedelta(days=1)   # 上一期的任意一天
+        found = []
+        for _ in range(lookback):
+            start, end, key = period_range(ptype, ref)
+            if end <= stage.start_date:         # 整期落在阶段起点之前 ⇒ 不是欠账
+                break
+            row = rows.get(key)
+            if row is None or row.closed_at is None:
+                found.append({
+                    'period_type': ptype,
+                    'period_key': key,
+                    'period_start': start,
+                    'period_end': end,
+                    'days_over': (today - end).days,
+                    'needs_answers': (
+                        ptype == 'monthly'
+                        and answered_map.get(key, 0) < MONTHLY_QUESTION_COUNT
+                    ),
+                })
+            ref = start - dt.timedelta(days=1)
+        out.extend(reversed(found))
+    out.sort(key=lambda x: (x['period_end'], x['period_type']))
+    return out
+
+
+def auto_close_due(stage=None):
+    """按阶段开关，把「已结束、且不是整期读不到」的周自动归档。
+
+    返回 `{'closed': [key...], 'skipped': [{period_key, reason}...]}`。
+
+    🔴 **只自动归档周，不自动归档月**：月度档位只来自三问，
+       「自动替你答题」等于替你下结论 —— 那不是自动化，是代替你做判断。
+       月度欠账只提醒、不代劳（`pending_periods` 里会带 `needs_answers`）。
+    🔴 **整期全部 `unknown` 不归档**：`unknown` 是「系统读不到」，
+       不是「你没做」。这时归档会落一个没有依据的档位。
+       而整期 `empty`（系统正常、真的一条没有）**照常归档** —— 那周确实发生了，
+       如实记账比留一个洞好。
+    🔴 幂等：`pending_periods` 已排除有 `closed_at` 的期，重复调用不会二次归档。
+    """
+    stage = stage or get_open_stage()
+    if stage is None or not stage.auto_close_missed:
+        return {'closed': [], 'skipped': []}
+    closed, skipped = [], []
+    metrics = [
+        m for m in stage.metrics.filter(status='active') if m.period_type == 'weekly'
+    ]
+    plans = _plans_by_metric([m.id for m in metrics])
+    for item in pending_periods(stage, period_types=('weekly',)):
+        key = item['period_key']
+        if item['days_over'] < 0:
+            continue        # 还没结束（理论上 pending 不会给，防御）
+        readings = [
+            compute_metric_reading(
+                m, item['period_start'], item['period_end'],
+                period_key=key, plans=plans.get(m.id) or [],
+            )
+            for m in metrics
+        ]
+        if readings and all(r['verdict'] == 'unknown' for r in readings):
+            skipped.append({'period_key': key, 'reason': 'no_readable_source'})
+            continue
+        try:
+            close_period('weekly', key, auto=True)
+        except ConflictError:
+            continue        # 并发下已被归档 —— 不是错误
+        closed.append(key)
+    return {'closed': closed, 'skipped': skipped}
 
 
 @transaction.atomic
-def close_period(period_type, period_key, skipped_metric_ids=None, answer_sheet=None):
+def close_period(period_type, period_key, skipped_metric_ids=None, answer_sheet=None, auto=False):
     """归档 = 定格（设计稿 §5.1 事务里的六件事）。
 
-    🔴 **系统不自动归档** —— 归不归档、什么时候归档是**你的动作**（V3）。
+    🔴 **系统不主动替你归档** —— 归不归档、什么时候归档是你的动作（V3）。
+       唯一的例外是阶段上显式打开的「到期自动归档」`auto_close_due()`：
+       它是**你开的开关**，且只补周、不碰月，并落 `auto_closed=True` 留痕。
     🔴 已归档的周期再次归档 ⇒ **409**（不静默覆盖）。
     """
     stage = get_open_stage()
@@ -1690,6 +1777,7 @@ def close_period(period_type, period_key, skipped_metric_ids=None, answer_sheet=
     obj.closed_at = now
     obj.is_backfilled = is_backfilled
     obj.backfilled_at = now if is_backfilled else None
+    obj.auto_closed = bool(auto)
     obj.save()
     return obj, {'backfill_days': over if is_backfilled else 0}
 
@@ -2893,126 +2981,3 @@ def set_pool_inject(bill_id, marked):
     else:
         SelfRunPoolInject.objects.filter(bill_id=bill_id).delete()
     return bill_id, bool(marked)
-
-
-# ══════════════════════════════════════════════════════════════
-# 十、「今天」的日结（v3.64.76）
-#
-# 🔴 这张表只存「走了哪一格、成没成、那句话」。候选与计数**一律现算**
-#    （`today.py`）—— 落库就成了第二份真源，迟早跟 goals / inbox / works 漂移。
-#
-# 🔴 三个动作共用一条约束：**一天只有一格**。
-#    · 定档（POST）挡重复（409，不幂等更新 —— 静默覆盖会让「改过」无痕）
-#    · 改档（PATCH quadrant）只准**当天**：昨天定了就定了，这是约束力的来源
-#    · 结算（PATCH outcome）给 7 天窗口：成没成要过一夜才看得清
-# ══════════════════════════════════════════════════════════════
-
-class DayCellError(SelfRunError):
-    """带**原因码**的 400/409 —— 前端按 `code` 查表，不按文案猜。
-
-    ⚠️ `extra` 只放 JSON 能直接序列化的东西（数字/字符串），
-       不放模型实例 —— 那会让错误响应依赖某个序列化器的实现。
-    """
-
-    def __init__(self, code, message, status_code=400, extra=None):
-        super().__init__(message)
-        self.code = code
-        self.status_code = status_code
-        self.extra = extra or {}
-
-
-def get_day_cell(day):
-    """那一天定了哪一格；没定返回 `None`（**不是**造一个空对象）。"""
-    return SelfRunDayCell.objects.filter(cell_date=day).first()
-
-
-def create_day_cell(*, cell_date, quadrant, note='', today=None):
-    """定档（每个 `cell_date` 只允许一次）。
-
-    `is_backfilled` 由**日期差**算，不由调用方传 —— 传进来就能撒谎。
-    """
-    today = today or timezone.localdate()
-    if quadrant not in DAY_QUADRANT_LABEL:
-        raise DayCellError('bad_quadrant', f'没有「{quadrant}」这一格')
-    if cell_date > today:
-        raise DayCellError('future_date', '不能给未来的某天定档')
-    days = (today - cell_date).days
-    if days > DAY_CELL_BACKFILL_DAYS:
-        raise DayCellError(
-            'too_late', f'只能补最近 {DAY_CELL_BACKFILL_DAYS} 天，再往前就不叫补记了',
-        )
-
-    existing = get_day_cell(cell_date)
-    if existing is not None:
-        # 🔴 不改成幂等更新：那样「今天是不是改过」就无痕了，
-        #    而这一天只有一格，改没改过是这件事的全部信息。
-        raise DayCellError(
-            'already_set',
-            f'{cell_date.isoformat()} 已经定过「{existing.get_quadrant_display()}」了',
-            status_code=409,
-            extra={'cell_id': existing.pk},
-        )
-
-    return SelfRunDayCell.objects.create(
-        cell_date=cell_date, quadrant=quadrant, note=note,
-        is_backfilled=days > 0,
-    )
-
-
-def update_day_cell(cell, *, quadrant=None, outcome=None, today=None):
-    """改档 / 结算。返回 `(cell, changed)` —— `changed` 是**真的变了**的字段。"""
-    today = today or timezone.localdate()
-    if quadrant is None and outcome is None:
-        raise DayCellError('empty_patch', '没有要改的东西')
-
-    changed = []
-    if quadrant is not None:
-        if quadrant not in DAY_QUADRANT_LABEL:
-            raise DayCellError('bad_quadrant', f'没有「{quadrant}」这一格')
-        if cell.cell_date != today:
-            raise DayCellError(
-                'locked',
-                f'{cell.cell_date.isoformat()} 已经过去了，那一格改不动了',
-            )
-        if quadrant != cell.quadrant:
-            cell.quadrant = quadrant
-            changed.append('quadrant')
-            # 🔴 改成风干时把结算清掉：风干不问「成没成」。
-            #    不清的话，先前结的 done/missed 会挂在一格叫「今天不排活」的记录上，
-            #    周色带于是显示「风干 · 成了」—— 自相矛盾，而且没人知道该改哪边。
-            if quadrant == 'rest' and cell.outcome:
-                cell.outcome = ''
-                changed.append('outcome')
-
-    if outcome is not None:
-        if cell.quadrant == 'rest':
-            raise DayCellError('rest_not_settled', '风干不结算 —— 休了就是休了')
-        days = (today - cell.cell_date).days
-        if days > DAY_CELL_SETTLE_DAYS:
-            raise DayCellError(
-                'too_late', f'过了 {DAY_CELL_SETTLE_DAYS} 天就不再问「成没成」了',
-            )
-        if outcome != cell.outcome:
-            cell.outcome = outcome
-            changed.append('outcome')
-
-    if changed:
-        cell.save(update_fields=changed + ['updated_at'])
-    return cell, changed
-
-
-def latest_unsettled_cell(today):
-    """最近一条「定了、还没结算、且不是风干」的格子（7 天内）。
-
-    🔴 不收窄到「只看昨天」：昨天没定档、前天定了没结算时，按字面实现
-       那一格就**永远不会被问到**，周色带上永久留一个「未结算」，
-       而系统同时不给任何出口 —— 那不是不追债，是丢记录。
-    """
-    start = today - dt.timedelta(days=DAY_CELL_SETTLE_DAYS)
-    return (
-        SelfRunDayCell.objects
-        .filter(cell_date__lt=today, cell_date__gte=start, outcome='')
-        .exclude(quadrant='rest')
-        .order_by('-cell_date')
-        .first()
-    )

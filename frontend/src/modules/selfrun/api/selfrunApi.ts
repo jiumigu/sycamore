@@ -5,8 +5,10 @@
  * 1. **列表端点返回裸数组**（后端 `pagination_class = None`）——
  *    别写成 `res.data.results`，那会得到 `undefined` 而**不报错**，
  *    页面表现是「一条都没有」，看着像「功能没做」。
- * 2. **`GET` 不写库** —— 「当前周期」在还没有数据时返回 `period.id === null`
- *    的**虚拟对象**，可以放心刷新。
+ * 2. **`GET` 不写库** —— 「当前周期」在还没有数据时返回
+ *    `period.id === null` 的**虚拟对象**，可以放心刷新。
+ *    「到期自动归档」也因此**不是** `GET /periods/pending/` 的副作用，
+ *    而是显式的 `POST /periods/auto-close/`：会定格历史结论的动作不许藏在读请求里。
  * 3. **每个写操作都回 `written`**（本次写了哪几张表）—— 界面上可以显示，
  *    出问题时一眼看出哪步没写。
  */
@@ -15,9 +17,7 @@ import type {
   CurrentPeriodResponse, KpiTemplate, OverviewResponse, PeriodOption, PeriodType,
   PeriodExtras, PlanScope, PreviewResult, SelfRunCheckin, SelfRunMetric, SelfRunMetricLog,
   SelfRunMetricPlan, SelfRunPeriod, SelfRunStage, StageLedger, StageSummary, TargetsResponse,
-  StageTimelineResponse, TemplateEnum, Written, RunwayReading,
-  TodayPayload, DayCell, DayOutcome, DayQuadrant, DayCandidateDone,
-  DayWeekPayload,
+  StageTimelineResponse, TemplateEnum, Written, RunwayReading, PendingPeriod,
 } from '../types/selfrunTypes'
 
 // ══════════════════════════════════════════════════════════════
@@ -146,7 +146,9 @@ export function getStage(id: number) {
 }
 
 /** ⚠️ 只能改 `note` / `end_date` —— 送 `start_date` 后端回 **400**（不静默忽略）。 */
-export function patchStage(id: number, data: { note?: string; end_date?: string | null }) {
+export function patchStage(id: number, data: {
+  note?: string; end_date?: string | null; auto_close_missed?: boolean
+}) {
   return request<{ stage: SelfRunStage; written: Written }>({
     url: `/selfrun/stages/${id}/`, method: 'patch', data,
   })
@@ -305,7 +307,31 @@ export function listPeriods(params?: { period_type?: PeriodType; stage_id?: numb
   return request<SelfRunPeriod[]>({ url: '/selfrun/periods/', method: 'get', params })
 }
 
-/** 归档 = 定格。⚠️ 系统**不自动归档** —— 归不归档是你的动作。 */
+/**
+ * 欠归档的期（**只读**）。
+ *
+ * 🔴 它只回答「哪几期没归档」，不顺手归档 —— 归档会永久定格一期结论，
+ *    不能藏在一个可能被预取/重放的 GET 里。写走 `autoClosePeriods()`。
+ */
+export function getPendingPeriods() {
+  return request<{ pending: PendingPeriod[]; written: Written }>({
+    url: '/selfrun/periods/pending/', method: 'get',
+  })
+}
+
+/**
+ * 跑一次「到期自动归档」（阶段开关 `auto_close_missed` 打开时才有效）。
+ *
+ * 🔴 判据（已结束 / 有数据 / 不是整期读不到）只在后端一处；
+ *    前端不许自己从 `pending` 里挑几期去 `closePeriod` —— 那就是第二份口径。
+ */
+export function autoClosePeriods() {
+  return request<{
+    closed: string[]; skipped: { period_key: string; reason: string }[]; written: Written
+  }>({ url: '/selfrun/periods/auto-close/', method: 'post' })
+}
+
+/** 归档 = 定格。⚠️ 系统**不主动归档** —— 归不归档是你的动作。 */
 export function closePeriod(data: {
   period_type: PeriodType; period_key: string
   skipped_metric_ids?: number[]; answer_sheet?: Record<string, unknown>
@@ -422,78 +448,5 @@ export function listPoolInjects() {
 export function setPoolInject(billId: number, marked: boolean) {
   return request<{ bill_id: number; marked: boolean; written: Written }>({
     url: '/selfrun/pool-injects/', method: 'post', data: { bill_id: billId, marked },
-  })
-}
-
-// ══════════════════════════════════════════════════════════════
-// T0 · 今天（四格）—— v3.64.75 / 76
-//
-// 🔴 读只有一个入口（`getToday`）：候选**随 `cell` 一起下发**。
-//    候选行的「标完成」调的是 goals / inbox / works 现有的接口，
-//    路径由后端随候选一起下发 —— 前端不持有任何一条别模块的路由。
-// 🔴 写只有三个动作：定档、改档、结算。三者都落到 `day-cells`，
-//    别的模块不许碰这张表。
-// ══════════════════════════════════════════════════════════════
-
-/** 今日页首屏：四格各几件 + 今天那一格（含候选）+ 结算提示 + 周色带。 */
-export function getToday() {
-  return request<TodayPayload>({ url: '/selfrun/today/', method: 'get' })
-}
-
-/** 定档：**一天只能一次**。同日再来 → 409 `already_set`，调用方重取今日页即可。 */
-export function createDayCell(payload: {
-  quadrant: DayQuadrant
-  /** 省略 = 今天。补记才传（窗口 7 天由后端判） */
-  cell_date?: string
-  note?: string
-}) {
-  return request<{ cell: DayCell; written: Written }>({
-    url: '/selfrun/day-cells/', method: 'post', data: payload,
-  })
-}
-
-/** 改档 / 结算。
- *
- *  🔴 两个字段都**不传默认值**：只想改档却顺手带上 `outcome`，
- *     等于替用户把「成没成」答了。
- */
-export function patchDayCell(
-  id: number,
-  payload: { quadrant?: DayQuadrant; outcome?: DayOutcome },
-) {
-  return request<{ cell: DayCell; changed: string[]; written: Written }>({
-    url: `/selfrun/day-cells/${id}/`, method: 'patch', data: payload,
-  })
-}
-
-/** 候选行「标完成」——**照抄后端给的路径**，只换 method / body。
- *
- * 🔴 禁在这里写 `if (kind === 'milestone') url = '/goals/...'`：
- *    那样今日页就持有了三份别模块的路由副本，改一处漏两处、且不报错。
- * ⚠️ `done.path` 不含 `/api`（`request` 的 baseURL 已是 `/api`）。
- *
- * `extra` 是**调用方收集的补充字段**：里程碑的完成多要一句 `self_review`
- * （后端强制，见 `goals/services/completion_review.py`）—— 后端给不出这句，
- * 因为它要的是用户当场写的话。合并而不是替换：`done.body` 里的状态仍然算数。
- */
-export function completeCandidate(done: DayCandidateDone, extra?: Record<string, unknown>) {
-  return request<Record<string, unknown>>({
-    url: done.path,
-    method: done.method === 'PATCH' ? 'patch' : 'post',
-    data: extra ? { ...done.body, ...extra } : done.body,
-  })
-}
-
-/** 7 格色带。`end` 是**最后一天**，省略 = 今天。
- *
- *  今日页不用这个函数（它随 `getToday` 一起下发，少一次往返）；
- *  本周状态页翻到历史周时用它 —— 那时色带画的必须是**那一周**，
- *  不是「最近 7 天」，否则「翻到 10 月却在看 11 月的格子」，
- *  而且两段日期都在过去，界面上看不出错。
- */
-export function getDayWeek(end?: string) {
-  return request<DayWeekPayload>({
-    url: '/selfrun/day-cells/week/', method: 'get',
-    params: end ? { end } : undefined,
   })
 }

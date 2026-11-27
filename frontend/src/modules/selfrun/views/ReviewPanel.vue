@@ -12,7 +12,53 @@
           补记时间后历史各期会跟着变。
         </span>
       </div>
-      <el-button size="small" @click="load">刷新</el-button>
+      <div class="rp-head-right">
+        <el-switch
+          v-model="autoClose" size="small" :loading="savingAuto"
+          :disabled="!store.stage" @change="saveAutoClose"
+        />
+        <span class="rp-hint">到期自动归档</span>
+        <el-tooltip
+          placement="top"
+          content="打开后，打开这一页时会把「已结束、且有数据」的周自动归档（只补周，不碰月）。关着就只提醒、不动手。"
+        >
+          <span class="rp-info">ⓘ</span>
+        </el-tooltip>
+        <el-button size="small" @click="refreshAll">刷新</el-button>
+      </div>
+    </div>
+
+    <!-- ── 欠归档（忘了归档时的唯一入口）──────────────────────────
+         🔴 必须放在列表**上方**：欠的那一期根本不在列表里，放下面就等于藏起来 ——
+            而「这一周怎么没有」正是用户来这里要问的问题。
+         🔴 不自动弹窗、不打断：只占一条，点「补归档」才动手。
+            归档 = 定格且不可逆，不能因为「你上次没来」就替你做。 -->
+    <div v-if="pending.length || autoClosed.length" class="rp-pending">
+      <div class="rp-pending-head">
+        <span class="rp-pending-title">
+          <template v-if="pending.length">有 {{ pending.length }} 期还没归档</template>
+          <template v-else>刚替你补了 {{ autoClosed.length }} 期</template>
+        </span>
+        <span class="rp-hint">
+          过了期不会自己消失；补归档按<b>现在能取到的数据</b>算，不等于当时归档
+        </span>
+      </div>
+
+      <div v-for="p in pending" :key="p.period_key" class="rp-pending-row">
+        <span class="rp-pending-key">{{ p.period_key }}</span>
+        <span class="rp-pending-range rp-mono">{{ p.period_start }} ~ {{ p.period_end }}</span>
+        <span class="rp-pending-over" :class="{ 'is-late': p.days_over > 7 }">
+          {{ p.days_over === 0 ? '刚结束' : `已过 ${p.days_over} 天` }}
+        </span>
+        <el-button size="small" type="primary" plain @click="openBackfill(p)">
+          {{ p.needs_answers ? '答三问并归档' : '补归档' }}
+        </el-button>
+      </div>
+
+      <div v-if="autoClosed.length" class="rp-pending-auto">
+        系统按「到期自动归档」开关补的：<b>{{ autoClosed.join('、') }}</b>
+        —— 只补周、不碰月（月度档位只来自三问，不替你答）。
+      </div>
     </div>
 
     <!-- 🔴 全部列用 `min-width` 而不是 `width`（v3.64.68）：
@@ -314,19 +360,65 @@
         </div>
       </template>
     </el-drawer>
+
+    <!-- ── 补归档确认 ───────────────────────────────────────── -->
+    <el-dialog v-model="backfillOpen" title="补归档" width="540px" append-to-body>
+      <template v-if="backfillTarget">
+        <div class="rp-bf-head">
+          <b>{{ backfillTarget.period_key }}</b>
+          <span class="rp-mono rp-muted">
+            {{ backfillTarget.period_start }} ~ {{ backfillTarget.period_end }}
+          </span>
+          <span v-if="backfillTarget.days_over > 0" class="rp-pending-over is-late">
+            晚了 {{ backfillTarget.days_over }} 天
+          </span>
+        </div>
+        <p class="rp-hint">
+          归档会把这一期的读数<b>按现在能取到的数据</b>算一遍并定格：
+          后来补记的时间会让它变大 —— 所以「补归档」与「当天归档」不等价，
+          超过 7 天会标「事后补算」。
+        </p>
+
+        <!-- 月度：档位只来自三问，必须在这里答完，否则后端直接 400 -->
+        <div v-if="backfillTarget.needs_answers" class="rp-bf-qs">
+          <div class="rp-sub-title">
+            月度的档位只来自这三问
+            <span class="rp-hint">答「否」也算答过</span>
+          </div>
+          <div v-for="q in MONTHLY_QUESTIONS" :key="q.key" class="rp-bf-q">
+            <div class="rp-bf-q-text">
+              <span class="rp-mini-name">{{ q.label }}</span>
+              <span class="rp-hint">{{ q.hint }}</span>
+            </div>
+            <el-radio-group v-model="bfAnswers[q.key]" size="small">
+              <el-radio :value="true">是</el-radio>
+              <el-radio :value="false">否</el-radio>
+            </el-radio-group>
+          </div>
+        </div>
+      </template>
+
+      <template #footer>
+        <el-button @click="backfillOpen = false">再等等</el-button>
+        <el-button type="primary" :loading="backfilling" @click="doBackfill">
+          补归档
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ReadingCard from '../components/ReadingCard.vue'
 import OutcomeCard from '../components/OutcomeCard.vue'
 import WhatHappenedCard from '../components/WhatHappenedCard.vue'
 import { useSelfRunStore } from '../stores/selfrunStore'
-import { getPeriodDetail } from '../api/selfrunApi'
+import { autoClosePeriods, getPeriodDetail, getPendingPeriods, patchStage } from '../api/selfrunApi'
 import { FALLBACK_COLOR, MONTHLY_QUESTIONS, fmt, isTopShare, periodStatusLabel } from '../types/selfrunTypes'
-import type { PeriodExtras, PeriodType, SelfRunPeriod } from '../types/selfrunTypes'
+import type { PendingPeriod, PeriodExtras, PeriodType, SelfRunPeriod } from '../types/selfrunTypes'
+import { apiErrorText } from '@/shared/utils/apiError'
 
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
@@ -345,6 +437,46 @@ const reviewText = ref('')
 const editing = ref(false)
 /** 折叠区（`gap` 缺口 / `readings` 逐条读数）—— 默认全收起，欠账不占首屏 */
 const faces = ref<string[]>([])
+
+// ── 欠归档 ────────────────────────────────────────────────────
+/** 已结束但没归档的期（本期之前）。`[]` = 不欠，或取数失败 —— 两者都只是一条横幅消失。 */
+const pending = ref<PendingPeriod[]>([])
+/** 这次打开页面时、系统按开关替你补掉的期（空 = 没开开关 / 没欠） */
+const autoClosed = ref<string[]>([])
+const backfillOpen = ref(false)
+const backfillTarget = ref<PendingPeriod | null>(null)
+const backfilling = ref(false)
+/** 月度补归档时才用：三问的草稿答案（`null` = 还没答，与「答了否」严格区分） */
+const bfAnswers = ref<Record<string, boolean | null>>({})
+/** 「到期自动归档」开关：`store.stage` 是唯一真源，这里只是它的一面镜子 */
+const autoClose = ref(false)
+const savingAuto = ref(false)
+
+watch(
+  () => store.stage?.auto_close_missed,
+  (v) => { autoClose.value = !!v },
+  { immediate: true },
+)
+
+async function saveAutoClose() {
+  const st = store.stage
+  if (!st) {
+    autoClose.value = false
+    return
+  }
+  savingAuto.value = true
+  try {
+    await patchStage(st.id, { auto_close_missed: autoClose.value })
+    st.auto_close_missed = autoClose.value
+    // 刚打开 ⇒ 立刻补一次：否则「开了但没生效」要等到下一天才看得出来
+    if (autoClose.value) await loadPending()
+  } catch (e) {
+    autoClose.value = !autoClose.value      // 回滚显示，不假装保存成功
+    ElMessage.error(apiErrorText(e, '开关保存失败'))
+  } finally {
+    savingAuto.value = false
+  }
+}
 
 const hasText = computed(() => reviewText.value.trim().length > 0)
 
@@ -416,6 +548,81 @@ async function load() {
     ElMessage.error('加载历史周期失败')
   } finally {
     loading.value = false
+  }
+}
+
+/**
+ * 欠归档的期（**只读**——归档走 `refreshAll` 里的 POST）。
+ *
+ * 失败就静默收起横幅：一条附加提示不该让整页白掉；
+ * 但也不伪造成「不欠」—— 只清空列表、不弹错。
+ */
+async function loadPending() {
+  try {
+    const res = await getPendingPeriods()
+    pending.value = res.data.pending ?? []
+  } catch {
+    pending.value = []
+  }
+}
+
+/**
+ * 刷新 = 补欠账 → 再取列表。
+ *
+ * 🔴 自动归档是**显式 POST**，且只在「阶段开了开关 + 确实有已结束的周」时才发：
+ *    归档会永久定格一期结论，不能挂在读请求上。
+ * 🔴 POST 失败不阻断后续：横幅仍把那几期列着，手点「补归档」照样能走 ——
+ *    不能因为自动那条路断了，连欠账都不让看见。
+ */
+async function refreshAll() {
+  await loadPending()
+  if (store.stage?.auto_close_missed && pending.value.some(p => p.period_type === 'weekly')) {
+    try {
+      const res = await autoClosePeriods()
+      autoClosed.value = res.data.closed ?? []
+      if (autoClosed.value.length) await loadPending()
+    } catch {
+      autoClosed.value = []
+    }
+  }
+  await load()
+}
+
+function openBackfill(p: PendingPeriod) {
+  backfillTarget.value = p
+  // 🔴 初始化为 `null` 而不是 `false`：没答 ≠ 答了否
+  bfAnswers.value = Object.fromEntries(MONTHLY_QUESTIONS.map(q => [q.key, null]))
+  backfillOpen.value = true
+}
+
+async function doBackfill() {
+  const p = backfillTarget.value
+  if (!p) return
+  if (p.needs_answers) {
+    const missing = MONTHLY_QUESTIONS.filter(q => bfAnswers.value[q.key] == null)
+    if (missing.length) {
+      ElMessage.warning(`还有 ${missing.length} 个问题没答（答「否」也算答过）`)
+      return
+    }
+  }
+  backfilling.value = true
+  try {
+    await store.closePeriod({
+      period_type: p.period_type,
+      period_key: p.period_key,
+      answer_sheet: p.needs_answers
+        ? Object.fromEntries(MONTHLY_QUESTIONS.map(q => [q.key, { answer: bfAnswers.value[q.key] }]))
+        : undefined,
+    })
+    ElMessage.success(`已补归档 ${p.period_key}`)
+    backfillOpen.value = false
+    await refreshAll()
+    emit('changed')
+  } catch (e) {
+    // 409 = 已经归档过；400 = 月度三问没答完 —— 后端那句话原样念出来
+    ElMessage.error(apiErrorText(e, '补归档失败'))
+  } finally {
+    backfilling.value = false
   }
 }
 
@@ -522,7 +729,8 @@ async function doReopen() {
   }
 }
 
-onMounted(load)
+// 先补欠账再取列表：自动归档可能刚写进一期，顺序反了列表里就没有它
+onMounted(refreshAll)
 </script>
 
 <style scoped>
@@ -530,6 +738,32 @@ onMounted(load)
 .rp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .rp-filters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rp-hint { font-size: 12px; color: var(--el-text-color-secondary); }
+
+/* 欠归档横幅：一条，不抢表格的注意力，但一眼看得见 */
+.rp-pending {
+  margin-bottom: 10px; padding: 10px 12px; border-radius: 6px;
+  background: var(--el-color-warning-light-9);
+  border: 1px solid var(--el-color-warning-light-7);
+}
+.rp-pending-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.rp-pending-title { font-size: 13px; font-weight: 600; color: var(--el-color-warning-dark-2); }
+.rp-pending-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0; }
+.rp-pending-key { font-weight: 600; font-size: 13px; min-width: 84px; }
+.rp-pending-range { font-size: 12px; color: var(--el-text-color-regular); }
+.rp-pending-over { font-size: 12px; color: var(--el-text-color-secondary); }
+/* 超过 7 天会标「事后补算」—— 这里同步加重，不另造一套阈值 */
+.rp-pending-over.is-late { color: var(--el-color-danger); font-weight: 600; }
+.rp-pending-auto {
+  margin-top: 6px; font-size: 12px; line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+.rp-pending-auto b { color: var(--el-text-color-regular); }
+
+.rp-bf-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.rp-bf-qs { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); }
+.rp-bf-q { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.rp-bf-q-text { display: flex; flex-direction: column; gap: 2px; }
+
 .rp-mono { font-variant-numeric: tabular-nums; font-size: 12px; }
 .rp-tag { border: none; }
 

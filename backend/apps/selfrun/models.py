@@ -140,6 +140,14 @@ class SelfRunStage(models.Model):
     # 🔴 刻意不做成 FK、不单开一张表：它是一段配置不是流水
     #    （流水在 `redemption_pool_inject`，一行一笔，那个才需要表）。
     ledger_config = models.JSONField(default=dict, blank=True, verbose_name='账本参数')
+    # 🔴 「到期自动归档」是**开关**，默认关（V3：归不归档是你的动作）。
+    #    打开后的行为有边界，写在 `services.auto_close_due()`：
+    #    只归档「已结束 + 真有过记录」的期；**整期一条记录都没有的不自动归档**
+    #    （那会落一个全 empty 的档位永久定格，而你可能只是还没补记）。
+    auto_close_missed = models.BooleanField(
+        default=False, verbose_name='到期自动归档',
+        help_text='打开后，打开自我运转时会把已结束、且当真有记录的期自动归档',
+    )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
@@ -352,6 +360,10 @@ class SelfRunPeriod(models.Model):
     # 🔴 补归档必须诚实：> 7 天 ⇒ 界面显式标注「此数事后补算」，不等价于当天归档
     is_backfilled = models.BooleanField(default=False, verbose_name='事后补归档')
     backfilled_at = models.DateTimeField(null=True, blank=True, verbose_name='补归档于')
+    # 🔴 「谁动的手」必须能分辨：你自己点的归档 vs 开着「到期自动归档」时系统代劳。
+    #    两者都不可逆（要改得重开），但读历史时「这期不是我归的」是一条重要信息 ——
+    #    尤其配上「整期没记录」时，能立刻区分「我真做过」和「系统替我定了个档」。
+    auto_closed = models.BooleanField(default=False, verbose_name='系统自动归档')
     # 重开（改历史判定的唯一出口，且留痕）
     reopened_at = models.DateTimeField(null=True, blank=True, verbose_name='最近重开于')
     reopen_count = models.IntegerField(default=0, verbose_name='重开次数')
@@ -445,48 +457,3 @@ class SelfRunCheckin(models.Model):
 
     def __str__(self):
         return f'{self.metric_id} {self.checkin_date} {self.value}'
-
-
-class SelfRunDayCell(models.Model):
-    """日结：某一天走了哪一格，以及那一格成了没有（v3.64.76）。
-
-    🔴 只存三件事：**走了哪一格、成没成、你那句话**。
-       候选、计数、理由一律**现算** —— 这张表永远不是第二个数据源。
-       一旦把「今天有哪三件」也存进来，它就会跟 milestones / inbox / works
-       漂移，而且漂移是静默的（页面上看着一切正常）。
-
-    🔴 一天一格（`cell_date` 唯一）：四格是**单选框**，不是四个复选框。
-       四个布尔会让人想全勾（「我今天又种又收」），统计时「种了 3 天」与
-       「种 + 收 5 天」也分不清。一天只有一个主调，写在结构里比写在文案里可靠。
-
-    🔴 `outcome` 空串 = **还没结算**，不是「没成」。
-       风干不需要结算（休了就是休了），但那是**派生**的：`quadrant == 'rest'`
-       时不发结算提示、不落 `na` 值 —— 多一个值就多一个要解释的状态。
-
-    ⚠️ `cell_date` 由请求显式给出，**不用 `auto_now_add`** —— 那是无法补记的
-       假合法（既有教训）。允许补最近 7 天，补的自动标 `is_backfilled`。
-    """
-
-    cell_date = models.DateField(unique=True, verbose_name='哪一天')
-    quadrant = models.CharField(
-        max_length=10, choices=C.DAY_QUADRANT_CHOICES, verbose_name='走哪一格',
-    )
-    outcome = models.CharField(
-        max_length=10, choices=C.DAY_OUTCOME_CHOICES,
-        blank=True, default='', verbose_name='那格成了吗',
-    )
-    note = models.CharField(max_length=200, blank=True, default='', verbose_name='一句话')
-    is_backfilled = models.BooleanField(default=False, verbose_name='事后补记')
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name='记于')
-    updated_at = models.DateTimeField(auto_now=True, verbose_name='改于')
-
-    class Meta:
-        managed = True
-        db_table = 'selfrun_day_cell'
-        db_table_comment = '日结：一天一格（播种/收割/疏苗/风干）；不参与 KPI 判定，只统计天数'
-        verbose_name = '自我运转·日结'
-        verbose_name_plural = '自我运转·日结'
-        ordering = ['-cell_date']
-
-    def __str__(self):
-        return f'{self.cell_date} {self.get_quadrant_display()}'

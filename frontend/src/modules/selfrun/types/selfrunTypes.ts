@@ -228,6 +228,12 @@ export interface SelfRunStage {
   summary_snapshot: StageSummary | null
   summary_at: string | null
   note: string
+  /**
+   * 「到期自动归档」开关（默认关）。
+   * 🔴 打开只代表**允许**：真正归档发生在打开自我运转、且确实有已结束的周时，
+   *    由 `GET /periods/pending/` 惰性触发；只补周、不碰月。
+   */
+  auto_close_missed: boolean
   created_at: string
   updated_at: string
   /** 上级阶段 id（顶级阶段为 `null`）。⚠️ **两层封顶**：有 `parent` 的一定是叶子 */
@@ -487,6 +493,22 @@ export interface PeriodTimeUse {
   day_count: number
 }
 
+/** 「欠归档」的一期 —— `GET /periods/pending/` 的 `pending[]`。
+ *
+ *  🔴 它**不是** `SelfRunPeriod`：欠归档的期库里可能根本没有行，
+ *     所以没有 id、没有 status、没有 frozen 读数 —— 只有「该归哪一期」这几个事实。
+ */
+export interface PendingPeriod {
+  period_type: PeriodType
+  period_key: string
+  period_start: string
+  period_end: string
+  /** 距期结束过了几天（半开区间：结束当天 0，隔天才算 1） */
+  days_over: number
+  /** 月度档位只来自三问：为 true 表示**先答题**才能归档 */
+  needs_answers: boolean
+}
+
 export interface SelfRunPeriod {
   id: number
   stage: number
@@ -507,6 +529,12 @@ export interface SelfRunPeriod {
   closed_at: string | null
   is_backfilled: boolean
   backfilled_at: string | null
+  /**
+   * 这一期是不是**系统替你归的**（阶段上开了「到期自动归档」）。
+   * 🔴 与 `is_backfilled` 正交：一个是「谁动的手」，一个是「晚了几天」。
+   *    两者都不可逆，但成因完全不同，界面上不能混成一句话。
+   */
+  auto_closed: boolean
   reopened_at: string | null
   reopen_count: number
   reopen_reason: string
@@ -1197,156 +1225,4 @@ export interface PeriodExtras {
   }
   /** 这一期干成了什么 —— 投入之外的**产出**视角（三栏，不给跨源总数） */
   outcomes: PeriodOutcomes
-}
-
-// ══════════════════════════════════════════════════════════════
-// 今天（四格）—— v3.64.75
-//
-// 🔴 这是 `selfrun/constants.py` 的**副本**：漏改不报错（会落 `|| 兜底`
-//    变成灰块、或少一格的文案）。四格只有这两处，改一处必须看另一处。
-//
-// 🔴 与 KPI 无关：不进 `PERIOD_VERDICT_BANDS`、不上仪表盘的判定口径。
-// ══════════════════════════════════════════════════════════════
-
-export type DayQuadrant = 'sow' | 'reap' | 'tend' | 'rest'
-export type DayOutcome = 'done' | 'missed'
-
-/** 一格的形状。`count` 是**这一格今天给几件**（≤ 3），不是池子总量 ——
- *  格子上写池子总量等于把「几百件待办」搬回首屏，那正是这一页要避免的事。
- *  池子规模在 `DayPool.total` 里（点开才看得到）。 */
-export interface DayQuadrantCard {
-  quadrant: DayQuadrant
-  label: string
-  color: string
-  count: number
-  has_candidates: boolean
-  /** 🔴 后端单独给：风干恒 `true`。前端**只**看这个字段决定能否点，
-   *  不许写成 `count > 0` —— 风干的 `count` 恒为 0，那样它永远点不了。 */
-  selectable: boolean
-}
-
-/** 候选行的完成动作：**现有接口的真实路径**，今日页不新增任何写端点。 */
-export interface DayCandidateDone {
-  method: 'PATCH' | 'POST'
-  /** 相对 `/api` 的路径（`request` 的 baseURL 已是 `/api`，不要再拼一次） */
-  path: string
-  body: Record<string, unknown>
-}
-
-export interface DayCandidate {
-  kind: 'book' | 'milestone' | 'inbox' | 'work'
-  id: number
-  title: string
-  subtitle: string
-  /** 排序依据，后端生成 —— 前端原样显示，不自己拼「逾期几天」 */
-  reason: string
-  open_route: string
-  /** 🔴 书没有 done（读完由换书动作触发）；其余三种都有 */
-  done: DayCandidateDone | null
-}
-
-/** 空态原因码。前端只查表拼文案，不自己判断「为什么空」。 */
-export type DayEmptyReason = 'no_focus' | 'no_candidates' | 'all_empty'
-
-/** 某一格的池子：候选 + 规模 + 空的原因。
- *
- *  🔴 这些字段**只**随日结一起下发（`DayCell`）。v3.64.76 删掉了
- *     独立的「预览某格」端点：同一份候选有两个形状，迟早会不一样，
- *     而不一样的时候两个页面都看着正常。
- */
-export interface DayPool {
-  candidates: DayCandidate[]
-  /** 这一类**总共有多少件**（候选最多 3 条）—— 只在你点开后才说出口 */
-  total: number
-  /** `null` = 有候选，或风干（风干本来就没有清单） */
-  empty_reason: DayEmptyReason | null
-  /** 播种格专用：有候选、但**没有「当前这本」**时为 `true`。
-   *  🔴 它不能由 `empty_reason` 代替：这时候格子不为空，`empty_reason` 是 `null`，
-   *     于是「还没指定当前这本」这条提示会永远不出现 ——
-   *     而播种格的第一条本该就是那本书。 */
-  no_focus: boolean
-}
-
-/** 一周的汇总。**只数天数**，不参与任何判定（不进 KPI、不进档位）。 */
-export interface DayWeekSummary {
-  marked_days: number
-  settled_days: number
-  missed_days: number
-  unsettled_days: number
-}
-
-/** 色带的图例。🔴 **后端下发**，前端不写第二份四格词表与配色 ——
- *  色带在今日页与本周状态页两处出现，各写一份就是改一处漏一处且不报错。 */
-export interface DayLegendItem {
-  quadrant: DayQuadrant
-  label: string
-  color: string
-}
-
-/** `GET /selfrun/day-cells/week/` 的响应。 */
-export interface DayWeekPayload {
-  /** 这段色带的**最后一天**（含）。就是 `days[days.length - 1]`，
-   *  但由后端给 —— 前端自己推会让「区间错位一天」这类错无声无息。 */
-  end: string
-  days: DayWeekCell[]
-  summary: DayWeekSummary
-  legend: DayLegendItem[]
-}
-
-export interface DayWeekCell {
-  date: string
-  /** `null` = 那天没定档 —— **不是**「没做成」（`outcome === 'missed'` 才是） */
-  quadrant: DayQuadrant | null
-  /** `null` = 那天没定档，**或**定了还没结算 —— 两件事都不许读成「没成」 */
-  outcome: DayOutcome | null
-  is_backfilled: boolean
-}
-
-/** 今天的日结。`outcome` 是空串 = 还没结算（不是「没成」）。 */
-export interface DayCell extends DayPool {
-  id: number
-  cell_date: string
-  quadrant: DayQuadrant
-  quadrant_label: string
-  outcome: DayOutcome | ''
-  note: string
-  is_backfilled: boolean
-}
-
-export interface DaySettlePrompt {
-  cell_id: number
-  date: string
-  quadrant: DayQuadrant
-  quadrant_label: string
-  days_ago: number
-}
-
-/** 可以补记的一天。🔴 **只有日期与周几** —— 后端刻意不带 `count`：
- *  格子上的计数是「**今天**这一格给几件」，摆进「补 3 天前」的对话框里
- *  就是拿今天的池子冒充那天的池子，而两个数字看上去都合法。 */
-export interface DayBackfillDay {
-  date: string
-  /** 周几，后端给 —— 前端自己 `new Date()` 会差 8 小时，且差完还是合法日期 */
-  weekday: string
-}
-
-export interface DayBackfill {
-  /** 最近 `limit` 天里还没定档的那几天（**不含今天**），最近的排在前面 */
-  days: DayBackfillDay[]
-  /** 窗口天数（后端 `DAY_CELL_BACKFILL_DAYS`）。前端不写这个数字。 */
-  limit: number
-}
-
-export interface TodayPayload {
-  date: string
-  weekday: string
-  /** 今天定了哪一格。第 2 步恒 `null`（还没定档功能） */
-  cell: DayCell | null
-  quadrants: DayQuadrantCard[]
-  /** 四格全空时 `all_empty`；有候选时 `null`（由各格自己说） */
-  empty_reason: 'all_empty' | null
-  settle_prompt: DaySettlePrompt | null
-  week: DayWeekCell[]
-  week_summary: DayWeekSummary
-  backfill: DayBackfill
 }
