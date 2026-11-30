@@ -36,6 +36,7 @@ from .services import (
     MilestoneRewardService,
     QuickGoalService,
     build_checkup,
+    build_today_dashboard,
     calculate_streak,
     completion_review_clear_issue,
     completion_review_issue,
@@ -210,6 +211,14 @@ class GoalViewSet(viewsets.ModelViewSet):
         """
         data = build_checkup()
         return Response(GoalCheckupSerializer(data).data)
+
+    @action(detail=False, methods=['get'])
+    def today(self, request):
+        """今日督促台 —— 一次取齐「战果 / 欠债 / 今天该做 / 即将到期 / 告警」
+
+        只读聚合，判据在 `services/today_dashboard.py`。前端只渲染，不自己算。
+        """
+        return Response(build_today_dashboard())
 
     @action(detail=False, methods=['get'])
     def status_stats(self, request):
@@ -581,7 +590,9 @@ class ActionViewSet(viewsets.ModelViewSet):
         from datetime import date
         today = date.today().isoformat()
 
-        qs = self.get_queryset().filter(is_active=True)
+        # 🔴 只算在途目标的 active 行为：已完成 / 放弃 / 归档目标下的行为是「僵尸」，
+        #    把它们当「今天该做」等于督促用户去做已经放弃的事（v3.68.4 修复）。
+        qs = self.get_queryset().filter(is_active=True, goal__status__in=ACTIVE_STATUSES)
         pending = []
         for action in qs:
             log = action.completion_log or {}

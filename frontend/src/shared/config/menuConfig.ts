@@ -40,7 +40,7 @@ export const allMenuItems: MenuItem[] = [
   //    ⚠️ 路由**保留**（`/temporal`、`/temporal/mapping`）—— 它们现在由页内按钮进入：
   //      任务清单 → 📊 时间统计报表 / 🧩 映射编辑器；报表 → 📋 任务清单。
   //    ⚠️ 别顺手把路由删了：删路由＝按钮点开是空白页（本项目的老坑）。
-  { key: 'temporal_schedule', path: '/temporal/schedule', label: '日程视图', icon: 'Calendar', group: 'temporal' },
+  { key: 'temporal_schedule', path: '/temporal/schedule', label: '今日', icon: 'Calendar', group: 'temporal' },
   // 这一块的**主入口**：手工补录、实时计时、时段重叠检查都在这一页。
   { key: 'temporal_tasks', path: '/temporal/tasks', label: '任务清单', icon: 'List', group: 'temporal' },
 

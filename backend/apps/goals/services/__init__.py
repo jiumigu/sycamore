@@ -12,6 +12,7 @@ from .goal_progress import GoalProgressService
 from .milestone_reward import MilestoneRewardService
 from .quick_goal import QuickGoalService
 from .streak import calculate_streak
+from .today_dashboard import build_today_dashboard
 
 __all__ = [
     'COMPLETION_REVIEW_KEEP_REQUIRED',
@@ -21,6 +22,7 @@ __all__ = [
     'MilestoneRewardService',
     'QuickGoalService',
     'build_checkup',
+    'build_today_dashboard',
     'calculate_streak',
     'completion_review_clear_issue',
     'completion_review_issue',

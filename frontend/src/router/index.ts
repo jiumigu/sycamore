@@ -38,7 +38,7 @@ const routes: RouteRecordRaw[] = [
     path: '/temporal/schedule',
     name: 'schedule',
     component: () => import('@/modules/temporal/views/ScheduleView.vue'),
-    meta: { title: '日程视图' },
+    meta: { title: '今日' },
   },
   {
     path: '/temporal/mapping',

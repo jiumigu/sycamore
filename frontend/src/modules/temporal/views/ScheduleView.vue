@@ -2,19 +2,26 @@
   <div class="schedule-page">
     <div class="page-header">
       <div class="header-left">
-        <h2>📅 日程视图</h2>
-        <el-tag size="small" type="info" effect="plain">收件箱 · 里程碑 日历总览</el-tag>
+        <h2>📅 今日</h2>
       </div>
       <div class="header-actions">
-        <el-button size="small" :type="viewMode === 'month' ? 'primary' : ''" @click="viewMode = 'month'">月</el-button>
-        <el-button size="small" :type="viewMode === 'list' ? 'primary' : ''" @click="viewMode = 'list'">列表</el-button>
-        <el-button size="small" @click="fetchAll">刷新</el-button>
+        <el-button size="small" :type="activeTab === 'today' ? 'primary' : ''" @click="activeTab = 'today'">今日</el-button>
+        <el-button size="small" :type="activeTab === 'calendar' ? 'primary' : ''" @click="activeTab = 'calendar'">日历</el-button>
       </div>
     </div>
 
+    <!-- 今日督促台 -->
+    <TodayDashboard v-if="activeTab === 'today'" />
+
+    <!-- 日历（回顾历史 / 看排期） -->
+    <template v-else>
     <!-- 月份导航（钉钉式：上/下月 + 今天 + 年月标题） -->
     <div class="cal-toolbar">
       <div class="toolbar-left">
+        <el-button-group>
+          <el-button size="small" :type="viewMode === 'month' ? 'primary' : ''" @click="viewMode = 'month'">月</el-button>
+          <el-button size="small" :type="viewMode === 'list' ? 'primary' : ''" @click="viewMode = 'list'">列表</el-button>
+        </el-button-group>
         <el-button-group>
           <el-button size="small" @click="changeMonth(-1)">
             <el-icon><ArrowLeft /></el-icon>
@@ -25,7 +32,10 @@
         </el-button-group>
         <span class="toolbar-title">{{ calendarDate.getFullYear() }}年{{ calendarDate.getMonth() + 1 }}月</span>
       </div>
-      <el-button size="small" @click="goToday">今天</el-button>
+      <div class="toolbar-right">
+        <el-button size="small" @click="goToday">今天</el-button>
+        <el-button size="small" @click="fetchAll">刷新</el-button>
+      </div>
     </div>
 
     <el-card shadow="never" class="calendar-card">
@@ -161,6 +171,7 @@
       </template>
       <div class="empty-state">当日无待办事项</div>
     </el-card>
+    </template>
   </div>
 </template>
 
@@ -172,9 +183,11 @@ import request from '@/shared/utils/request'
 import { apiErrorText } from '@/shared/utils/apiError'
 import CalendarMonthView from './components/CalendarMonthView.vue'
 import CalendarListView from './components/CalendarListView.vue'
+import TodayDashboard from './components/TodayDashboard.vue'
 import type { CalendarEvent } from '../types/calendar'
 
 const calendarDate = ref(new Date())
+const activeTab = ref<'today' | 'calendar'>('today')
 const selectedDate = ref('')
 const inboxItems = ref<any[]>([])
 const milestones = ref<any[]>([])
@@ -408,6 +421,11 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .toolbar-title {
   font-size: 16px;

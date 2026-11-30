@@ -196,3 +196,41 @@ export interface GoalCheckupResponse {
 export function getGoalCheckup() {
   return request({ url: '/goals/goals/checkup/', method: 'get' })
 }
+
+// ────────── 今日督促台 ──────────
+
+export interface TodayItem {
+  type: 'milestone' | 'inbox' | 'goal'
+  id: number
+  title: string
+  goal_id: number | null
+  goal_title: string | null
+  /** 排期日期 */
+  date: string | null
+  /** 距到期天数：0=今天，负数=已逾期 N 天，正数=还有 N 天 */
+  days_left: number
+}
+
+export interface TodayAlert {
+  goal_id: number
+  title: string
+  verdict: string
+  verdict_label: string
+  progress: number
+  days_left: number | null
+  days_since_activity: number | null
+}
+
+export interface TodayDashboardResponse {
+  as_of: string
+  battle: { done_today: number; pending_today: number }
+  debt: { undated_milestones: number; active_goals: number }
+  today: TodayItem[]
+  upcoming: TodayItem[]
+  alerts: TodayAlert[]
+}
+
+/** 今日督促台聚合（一次取齐战果/欠债/今天该做/即将到期/告警） */
+export function getTodayDashboard() {
+  return request({ url: '/goals/goals/today/', method: 'get' })
+}
