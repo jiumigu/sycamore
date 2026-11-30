@@ -38,6 +38,12 @@
             <span>资源条数</span>
             <span>{{ item.resource_count }}</span>
           </div>
+          <div class="media-row">
+            <span>文件数量</span>
+            <span :class="{ 'is-empty': item.file_count === null }">
+              {{ item.file_count === null ? '—' : item.file_count }}
+            </span>
+          </div>
         </div>
 
         <!-- 一台机器多块盘时，逐盘给一行：不然「已登记 3000 GB」看不出是哪块盘的 -->

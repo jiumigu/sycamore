@@ -601,6 +601,43 @@ def import_manifest(media: DamsMedia, payload: dict, *, dry_run=False):
         (rel, existing[rel].file_count, existing[rel].size_mb) for rel in removed
     ]
 
+    # 🔴 「不再出现」分两类（作用于 removed_all = 清单里所有消失的路径，含上次已记过的）：
+    #   · 未判且无人类动作、子树里也没有判过/动作/仍在清单的 → 自动删台账行
+    #     （连带子树 + 系统动作）。磁盘已删、台账未判 = 纯垃圾，留着只会污染
+    #     浏览列表（用户 2026-11-30 反馈：删掉的目录还躺在浏览页里）。
+    #   · 判过 / 有人类动作 / 子树里藏着上面那些 → 保留台账行，浏览页标「已不在」。
+    #     判过是历史，删了就查不到「我判过什么」；子树有判过的，删父会连带删判过的子。
+    removed_res = [existing[rel] for rel in removed_all]
+    human_ids = set(
+        DamsAction.objects
+        .filter(resource_id__in=[r.id for r in removed_res], action__in=HUMAN_ACTIONS)
+        .values_list('resource_id', flat=True)
+    )
+    keep_paths = {
+        r.rel_path for r in removed_res
+        if r.verdict != VERDICT_UNJUDGED or r.id in human_ids
+    }
+    sorted_seen = sorted(seen_paths)
+    auto_delete, keep_mark = [], []
+    for r in removed_res:
+        base = r.rel_path + '/'
+        # 🔴 空 label 老清单（scope=''）范围不明确：existing 是全介质，
+        #    别的盘的记录也会被算成「不再出现」。这种「不再出现」不可靠，
+        #    只标记、不自动删（旧行为），否则老清单一导入就把带盘前缀的目录删光。
+        if not scope:
+            keep_mark.append(r)
+        elif r.rel_path in keep_paths:
+            keep_mark.append(r)
+        elif any(k.startswith(base) for k in keep_paths):
+            keep_mark.append(r)          # 删它会连带删判过的子
+        else:
+            # 「父消失、子还在清单」= 清单不自洽；删父会连带删还在的子，保守保留
+            i = bisect_left(sorted_seen, base)
+            if i < len(sorted_seen) and sorted_seen[i].startswith(base):
+                keep_mark.append(r)
+            else:
+                auto_delete.append(r)
+
     # 求和只在「覆盖集」上做：父目录已含子目录，父子都加会虚高几倍。
     added_covered = covering_rows(list(added_detail.values()))
     removed_covered = covering_rows(removed_detail)
@@ -718,12 +755,18 @@ def import_manifest(media: DamsMedia, payload: dict, *, dry_run=False):
             scanned_at=_to_datetime(payload.get('scanned_at')),
             **batch_fields,
         )
-        for rel in removed:
-            mark_vanished(
-                existing[rel],
-                note='本次导入时清单里不再出现（系统外删除、改名或移走）',
-                batch=batch,
-            )
+        # 未判的消失目录：直接删台账行（连带子树 + 系统动作），浏览列表随之干净
+        if auto_delete:
+            delete_resources([r.id for r in auto_delete])
+        # 判过 / 有动作 / 子树有判过的：保留，这次「新消失」的补记 vanished
+        removed_set = set(removed)
+        for r in keep_mark:
+            if r.rel_path in removed_set:
+                mark_vanished(
+                    r,
+                    note='本次导入时清单里不再出现（系统外删除、改名或移走）',
+                    batch=batch,
+                )
         media.last_scanned_at = scanned_on
         media.save(update_fields=['last_scanned_at', 'updated_at'])
 
@@ -741,6 +784,10 @@ def import_manifest(media: DamsMedia, payload: dict, *, dry_run=False):
         # 仍然不在、但上次已经记过的条数。单独给出来，不是给前端算数用，
         # 是为了让「这次消失 0 条」看起来不像「什么都没发生」。
         'removed_repeat': len(repeat_gone),
+        # 这次会自动从台账删掉的消失目录（未判 + 子树干净）；预览里要摆给人看
+        'auto_deleted': [r.rel_path for r in auto_delete],
+        # 保留并标「已不在」的（判过 / 有动作 / 子树有判过 / 清单不自洽）
+        'vanished_kept': [r.rel_path for r in keep_mark],
         'resurfaced': list(dict.fromkeys(resurfaced)),
         'similar': similar,
         'stats': stats,
@@ -866,9 +913,19 @@ def media_tree(media: DamsMedia, prefix: str = ''):
     """
     resources = list(DamsResource.objects.filter(media=media).only(
         'id', 'rel_path', 'title_key', 'kind', 'size_mb', 'own_size_mb', 'file_count',
-        'last_modified_on', 'importance', 'verdict', 'verdict_reason', 'decided_on', 'review_on',
+        'last_modified_on', 'last_scanned', 'importance', 'verdict', 'verdict_reason',
+        'decided_on', 'review_on',
     ))
     eff = effective_map(resources)
+    # 「已不再出现」：这条资源记过 vanished，且最后一次扫描没比那条 vanished 更新。
+    # 与 import_manifest 的 repeat_gone 同一把尺子（last_scanned <= 最近 vanished 日期）。
+    gone = {
+        row['resource_id']: row['last']
+        for row in DamsAction.objects
+        .filter(resource__media=media, action='vanished')
+        .values('resource_id')
+        .annotate(last=Max('acted_on'))
+    }
     prefix = prefix.strip('/')
     base = f'{prefix}/' if prefix else ''
 
@@ -915,6 +972,10 @@ def media_tree(media: DamsMedia, prefix: str = ''):
             'review_on': item.review_on.isoformat() if item.review_on else None,
             'has_children': rel in has_child,
             'judged_below': 0,
+            # 已不再出现：磁盘上没了，但台账行保留着（判过是历史，不删）
+            'vanished': item.id in gone and (
+                item.last_scanned is None or item.last_scanned <= gone[item.id]
+            ),
         }
 
     # 🔴 本层目录没有自己的记录时，合成一个虚拟节点。
@@ -953,6 +1014,7 @@ def media_tree(media: DamsMedia, prefix: str = ''):
             'review_on': None,
             'has_children': True,
             'judged_below': 0,
+            'vanished': False,
             'virtual': True,
             # 两种虚拟节点不是一回事，前端不能都标成「盘」：
             # volume = 盘（清单里本来就没有这一条）；missing = 这一层从没进过台账
@@ -1041,7 +1103,7 @@ def volume_rollup(rows) -> list:
     只认盘下第一段又会把「只扫了某个子目录」算成 0。
     """
     buckets: dict[str, dict] = {}
-    for rel, size, verdict, scanned in rows:
+    for rel, size, _file_count, verdict, scanned in rows:
         segments = rel.split('/')
         prefixed = len(segments[0]) == 2 and segments[0][1] == ':'
         label = segments[0] if prefixed else ''
@@ -1258,13 +1320,22 @@ def overview():
         # 免得同一件事查三遍（而且三遍各自的过滤条件迟早会写歪一次）
         rows = list(
             DamsResource.objects.filter(media=media)
-            .values_list('rel_path', 'size_mb', 'verdict', 'last_scanned')
+            .values_list('rel_path', 'size_mb', 'file_count', 'verdict', 'last_scanned')
         )
-        cover = set(cover_paths([rel for rel, _s, _v, _sc in rows]))
+        cover = set(cover_paths([rel for rel, _s, _fc, _v, _sc in rows]))
         registered = float(sum(
-            size or 0 for rel, size, _v, _s in rows
+            size or 0 for rel, size, _fc, _v, _s in rows
             if rel in cover
         ))
+        # 文件数量：与「已登记」同一把尺子 —— 父目录 file_count 已含子目录，
+        # 只对 cover 集求和，否则同一批文件被算两三遍（与 registered_mb 完全同口径）。
+        # 覆盖集里一个文件数都没登记 ⇒ 发 null 不是 0（0 会被读成「这块盘是空的」）。
+        fc_in_cover = [fc for rel, _s, fc, _v, _sc in rows if rel in cover]
+        file_count = (
+            sum(fc or 0 for fc in fc_in_cover)
+            if any(fc is not None for fc in fc_in_cover)
+            else None
+        )
         capacity = media.capacity_gb * 1024 if media.capacity_gb is not None else None
         # 一块介质（旧电脑）上有多块盘时，容量填的是哪块？填小了就会
         # 「已登记 > 容量」，盲区被 max(...,0) 压成 0 —— 看起来像「刚好装满」。
@@ -1301,6 +1372,8 @@ def overview():
             if media.last_scanned_at else None,
             'note': media.note,
             'resource_count': len(rows),
+            # 登记资源对应的实际文件数（cover 集求和，父含子去重）；null = 没登记过文件数
+            'file_count': file_count,
             # 一块介质上有多块盘时，这里逐盘给：几条 / 多大 / 最近扫于哪天
             'volumes': volume_rollup(rows),
         })

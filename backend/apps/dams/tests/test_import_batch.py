@@ -75,6 +75,17 @@ def do_import(client, media, payload, dry_run=False):
     return resp.json()
 
 
+def _judge(*rel_paths, verdict='keep'):
+    """给消失前的资源判过。
+
+    🔴 自 v3.68.7 起「不再出现」分两类：未判的直接删台账行、判过的保留 + 记
+    `vanished`。这组测试守的是「判过消失目录」的 vanished 快照 / 去重 / 批次行为，
+    所以得先把消失的那条判过，否则它会被自动删、根本不会记 vanished。
+    """
+    for rel in rel_paths:
+        DamsResource.objects.filter(rel_path=rel).update(verdict=verdict)
+
+
 # ══════════════════════════════════════════════════════════
 # 求和口径
 # ══════════════════════════════════════════════════════════
@@ -209,6 +220,7 @@ def test_dry_run_writes_nothing_but_still_reports(client, media):
 
 def test_vanished_action_carries_snapshot_and_batch(client, media):
     do_import(client, media, manifest('E:', ('影视', 1000.0, 100)))
+    _judge('E:/影视')
     report = do_import(client, media, manifest('E:', ('音乐', 200.0, 20)))
 
     action = DamsAction.objects.get(action='vanished')
@@ -224,6 +236,7 @@ def test_vanished_snapshot_does_not_follow_later_rescans(client, media):
     读资源行就会变（这正是「同一条记录昨天说 30 个、今天说 3 个」的来源）。
     """
     do_import(client, media, manifest('E:', ('影视', 1000.0, 100)))
+    _judge('E:/影视')
     do_import(client, media, manifest('E:', ('音乐', 200.0, 20)))
     do_import(client, media, manifest('E:', ('影视', 50.0, 5), ('音乐', 200.0, 20)))
 
@@ -250,6 +263,7 @@ def test_scope_only_compares_its_own_volume(client, media):
 
 def test_second_import_does_not_repeat_vanished(client, media):
     do_import(client, media, manifest('E:', ('影视', 1000.0, 100)))
+    _judge('E:/影视')
     first = do_import(client, media, manifest('E:', ('音乐', 200.0, 20)))
     second = do_import(client, media, manifest('E:', ('音乐', 200.0, 20)))
 
@@ -271,6 +285,7 @@ def test_many_still_gone_paths_are_not_recounted(client, media):
     do_import(client, media, manifest(
         'E:', ('影视', 1000.0, 100), ('音乐', 200.0, 20), ('照片', 300.0, 30),
     ))
+    _judge('E:/影视', 'E:/音乐')
     do_import(client, media, manifest('E:', ('照片', 300.0, 30)))
     second = do_import(client, media, manifest('E:', ('照片', 300.0, 30)))
 
@@ -285,6 +300,7 @@ def test_come_back_then_gone_again_is_a_new_event(client, media):
     判据是「最后一次被清单扫到」与「上次消失日」比：中途出现过就没法省。
     """
     do_import(client, media, manifest('E:', ('影视', 1000.0, 100)))
+    _judge('E:/影视')
     do_import(client, media, manifest('E:', ('音乐', 200.0, 20)))
     # 上次消失挪到昨天，资源今天被扫到过 —— 就是「昨天没了、今天回来又没了」
     DamsAction.objects.filter(action='vanished').update(
@@ -305,6 +321,7 @@ def test_repeat_count_is_zero_on_first_disappearance(client, media):
 def test_dry_run_reports_repeat_without_writing(client, media):
     """预览也要区分「这次消失」和「仍然不在」，否则导前提示全是虚数。"""
     do_import(client, media, manifest('E:', ('影视', 1000.0, 100)))
+    _judge('E:/影视')
     do_import(client, media, manifest('E:', ('音乐', 200.0, 20)))
     before = DamsAction.objects.count()
 
@@ -332,6 +349,7 @@ def test_batch_list_is_paginated_and_newest_first(client, media):
 
 def test_batch_detail_lists_vanished_items(client, media):
     do_import(client, media, manifest('E:', ('影视', 1000.0, 100)))
+    _judge('E:/影视')
     report = do_import(client, media, manifest('E:', ('音乐', 200.0, 20)))
 
     data = client.get(f'/api/dams/import-batches/{report["batch"]}/').json()
@@ -346,6 +364,7 @@ def test_batch_detail_items_sorted_by_size(client, media):
     do_import(client, media, manifest(
         'E:', ('小片', 10.0, 1), ('大片', 900.0, 3),
     ))
+    _judge('E:/小片', 'E:/大片')
     report = do_import(client, media, manifest('E:', ('留着', 1.0, 1)))
 
     rows = client.get(f'/api/dams/import-batches/{report["batch"]}/').json()['items']['rows']
@@ -550,10 +569,14 @@ def test_batch_without_net_column_is_null_not_backfilled(client, media):
 # ══════════════════════════════════════════════════════════
 
 def _batch_with_one_vanished(client, media):
-    """造两批：第二批让 `影视/旧片` 整条消失 ⇒ 一条 vanished 挂在第二批上。"""
+    """造两批：第二批让 `影视/旧片` 整条消失 ⇒ 一条 vanished 挂在第二批上。
+
+    旧片得先判过 —— 未判的消失目录会被自动删、不记 vanished。
+    """
     do_import(client, media, manifest(
         'E:', ('影视', 1000.0, 100), ('影视/旧片', 400.0, 40),
     ))
+    _judge('E:/影视/旧片')
     do_import(client, media, manifest('E:', ('影视', 600.0, 60)))
     return DamsImportBatch.objects.order_by('-id').first()
 

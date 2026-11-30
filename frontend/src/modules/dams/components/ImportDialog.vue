@@ -95,12 +95,25 @@
         </div>
       </div>
 
-      <div v-if="preview.removed.length" class="plain-box">
-        <div class="warn-title">消失的 {{ preview.removed.length }} 条</div>
-        <div class="warn-body">只会记一笔「已不在」，<b>判决不动</b> —— 你的结论不该被一次扫描覆盖。</div>
-        <div v-for="rel in preview.removed.slice(0, 5)" :key="rel" class="path-line">{{ rel }}</div>
-        <div v-if="preview.removed.length > 5" class="muted">
-          …另有 {{ preview.removed.length - 5 }} 条
+      <div v-if="preview.auto_deleted.length" class="warn-box">
+        <div class="warn-title">将自动删除台账 {{ preview.auto_deleted.length }} 条（未判的消失目录）</div>
+        <div class="warn-body">
+          磁盘上已经没了、也没判过 —— 确认后从台账删掉，浏览列表不再显示。
+        </div>
+        <div v-for="rel in preview.auto_deleted.slice(0, 5)" :key="rel" class="path-line">{{ rel }}</div>
+        <div v-if="preview.auto_deleted.length > 5" class="muted">
+          …另有 {{ preview.auto_deleted.length - 5 }} 条
+        </div>
+      </div>
+
+      <div v-if="preview.vanished_kept.length" class="plain-box">
+        <div class="warn-title">保留并标「已不在」 {{ preview.vanished_kept.length }} 条（判过 / 有历史）</div>
+        <div class="warn-body">
+          你判过它们（留 / 清 / 待定），结论不该被一次扫描覆盖 —— 台账留着，浏览里标灰。
+        </div>
+        <div v-for="rel in preview.vanished_kept.slice(0, 5)" :key="rel" class="path-line">{{ rel }}</div>
+        <div v-if="preview.vanished_kept.length > 5" class="muted">
+          …另有 {{ preview.vanished_kept.length - 5 }} 条
         </div>
       </div>
 
@@ -213,9 +226,10 @@ async function commit() {
     preview.value = resp.data
     emit('changed')
     const stats = resp.data.stats
+    const deleted = resp.data.auto_deleted?.length || 0
     ElMessage.success(
       `已导入：新增 ${stats.added_items} 条 / ${formatFiles(stats.added_files)} 个文件，`
-      + `不再出现 ${stats.removed_items} 条 / ${formatFiles(stats.removed_files)} 个文件`,
+      + `不再出现 ${stats.removed_items} 条` + (deleted ? `，自动删台账 ${deleted} 条` : ''),
     )
   } catch (err) {
     ElMessage.error(apiErrorText(err, '导入失败'))

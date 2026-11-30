@@ -72,6 +72,8 @@ export interface TreeRow {
   review_on: string | null
   has_children: boolean
   judged_below: number
+  /** 已不再出现：磁盘上没了、但台账行保留（判过是历史不删）。浏览列表标灰「已不在」 */
+  vanished: boolean
   /**
    * 后端合成的节点（库里没有这一条，不能判决，只用来下钻）：
    * - `volume`：盘。清单里只有目录、没有「E:」这条记录
@@ -139,6 +141,8 @@ export interface MediaStat {
   /** 编辑弹窗必须回显它 —— 不回显就会在保存时把备注清空 */
   note: string
   resource_count: number
+  /** 登记资源对应的实际文件数（cover 集求和，父含子去重）；null = 没登记过文件数，不是 0 */
+  file_count: number | null
   /** 逐盘汇总：一块介质（旧电脑）上有几块盘，各登记了多少 */
   volumes: VolumeRollup[]
 }
@@ -248,6 +252,10 @@ export interface ImportReport {
   removed: string[]
   /** 仍然不在、但上次已经记过的条数（不计入 `stats.removed_*`，也不用重记动作） */
   removed_repeat: number
+  /** 这次会自动从台账删掉的消失目录（未判 + 子树干净）。预览里摆给人看，确认才真删 */
+  auto_deleted: string[]
+  /** 保留并标「已不在」的（判过 / 有动作 / 子树有判过 / 清单不自洽） */
+  vanished_kept: string[]
   resurfaced: string[]
   similar: Array<{ rel_path: string; title_key: string }>
   /** 本次对账：条数 / 文件数 / MB，全部由后端算好 */

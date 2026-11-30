@@ -47,11 +47,12 @@
         <template #default="{ row }">
           <span
             class="node-name"
-            :class="{ 'is-enter': row.has_children }"
+            :class="{ 'is-enter': row.has_children, 'is-gone': row.vanished }"
             @click="row.has_children && go(row.rel_path)"
           >
             {{ row.kind === 'file' && row.name === '.' ? '（本层散文件）' : row.name }}
             <el-icon v-if="row.has_children" class="node-arrow"><ArrowRight /></el-icon>
+            <el-tag v-if="row.vanished" size="small" type="info" effect="plain">已不在</el-tag>
           </span>
         </template>
       </el-table-column>
@@ -348,6 +349,11 @@ defineExpose({ reload: fetchTree })
 .node-name.is-enter {
   cursor: pointer;
   color: var(--el-color-primary);
+}
+
+/* 已不再出现：磁盘上没了、台账还留着（判过是历史）。置灰区分于真实存在的目录 */
+.node-name.is-gone {
+  color: var(--el-text-color-placeholder);
 }
 
 .node-arrow {
