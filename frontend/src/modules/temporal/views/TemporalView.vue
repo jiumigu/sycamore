@@ -95,6 +95,7 @@
           :max-year="currentYear"
           :title="`${currentYear} 年日记字数`"
           :unit-label="'字'"
+          mark-today
           @cell-click="onCellClick"
         />
         <el-empty v-else-if="!loadingHeatmap" description="该年暂无日记" />

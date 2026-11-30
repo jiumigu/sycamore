@@ -38,7 +38,7 @@
               <div class="cells-grid">
                 <div v-for="d in yearDays(year)" :key="d.date"
                      class="day-cell"
-                     :class="{ clickable: d.v !== 0 }"
+                     :class="{ clickable: d.v !== 0, today: markToday && d.date === todayStr }"
                      :style="{ left: d.col * (CELL + GAP) + 'px', top: d.row * (CELL + GAP) + 'px', backgroundColor: dayColor(d) }"
                      @click="d.v !== 0 && emit('cell-click', d.date)">
                   <el-tooltip v-if="d.v !== 0" :content="d.tip" placement="top" :show-after="150">
@@ -80,6 +80,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { todayLocal } from '@/shared/utils/datetime'
 
 const emit = defineEmits<{ 'cell-click': [date: string] }>()
 
@@ -105,7 +106,12 @@ const props = defineProps<{
    * 单年图（如某一年的日记热力图）不需要传，年份不足 N 时也不显示折叠按钮。
    */
   defaultYears?: number
+  /** 给「今天」的格子加红色外框标识；日记热图传 true，其它热图默认不标 */
+  markToday?: boolean
 }>()
+
+/** 今天（本地时区）。只在 setup 里算一次：跨天不重算的边界可忽略。 */
+const todayStr = todayLocal()
 
 const isAttrMode = computed(() => props.mode === 'attribution')
 const legendKeys = computed(() => Object.keys(props.palette ?? {}))
@@ -407,6 +413,13 @@ function dayColor(d: { v: number; attr: string | null }): string {
 .day-cell.clickable:hover {
   outline: 2px solid #2563EB;
   outline-offset: -1px;
+  z-index: 2;
+}
+/* 今天的格子：红色外框（outline-offset 外扩，与 hover 的内嵌蓝框不打架）。
+   不依赖当天是否写了日记 —— 灰格子也框出来，一眼定位「今天」在哪。 */
+.day-cell.today {
+  outline: 2px solid #EF4444;
+  outline-offset: 1px;
   z-index: 2;
 }
 .cell-inner { width: 100%; height: 100%; }
