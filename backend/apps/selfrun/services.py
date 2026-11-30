@@ -27,6 +27,8 @@ from .constants import (
     MONTHLY_QUESTION_KEYS,
     OPEN_STAGE_STATUSES,
     PERIOD_STATUS_CHOICES,
+    PERIOD_STATUS_LABEL,
+    PERIOD_TYPE_PREFIX,
     PERIOD_VERDICT_BANDS,
     PLAN_SCOPE_CHOICES,
     READER_AGG,
@@ -35,6 +37,7 @@ from .constants import (
     STALE_RULES,
     STAGE_KIND_RECORD,
     STAGE_KIND_RUN,
+    SUGAR_REWARD_LEVELS,
     TARGET_SOURCE_FROM,
     TARGET_SOURCE_LABELS,
     TARGET_SOURCE_METRIC,
@@ -1779,7 +1782,57 @@ def close_period(period_type, period_key, skipped_metric_ids=None, answer_sheet=
     obj.backfilled_at = now if is_backfilled else None
     obj.auto_closed = bool(auto)
     obj.save()
+    # 🔴 归档定格后：判定「合格 / 我超棒」且这期还没发过 ⇒ 自动往小确幸发一条自律奖励。
+    #    与归档同事务（本函数已 atomic）：归档失败则整体回滚，不会「归档没成、奖励却发了」。
+    _grant_period_sugar_reward(obj)
     return obj, {'backfill_days': over if is_backfilled else 0}
+
+
+def _grant_period_sugar_reward(period):
+    """归档定格后，判定「合格 / 我超棒」且这一期还没发过 ⇒ 往小确幸发一条自律奖励。
+
+    只允许在 `close_period()` 的事务内调用（本函数不另开事务，与归档同生共死）。
+
+    🔴 幂等 = `period.sugar_record_id is None`：发完回写；`reopen_period()` 不重置这一列，
+       所以重开再归档**不重复发、也不按新档位补差价**。
+    🔴 分数只用 `SUGAR_REWARD_LEVELS` 一张表定，前端 0 个分数数字（单一真源）。
+    🔴 奖励金额与快乐程度**同值**（小确幸现行口径「金额 = 分数」）。
+    """
+    level = SUGAR_REWARD_LEVELS.get(period.status)
+    if level is None or period.sugar_record_id is not None:
+        return
+
+    from apps.reward.services import RewardPoolService
+    from apps.sugar.models import SugarRecord
+
+    # 「归档日」= closed_at 的本地日期（复盘日那天增加，符合需求）
+    close_day = timezone.localtime(period.closed_at).date()
+    label = PERIOD_STATUS_LABEL.get(period.status, period.status)
+    prefix = PERIOD_TYPE_PREFIX.get(period.period_type, '')
+    title = f'{prefix}复盘{label}'
+
+    record = SugarRecord.objects.create(
+        years=close_day.year,
+        month=close_day.month,
+        title=title,
+        level_of_happiness=level,
+        time=close_day,
+        category='other',
+        joy_type='秩序型',
+        tags='复盘奖励',
+        notes=f'{period.period_key} 复盘{label} · 自律奖励',
+        reward_amount=level,
+        reward_synced=True,
+    )
+    RewardPoolService.add_reward(
+        source_id=record.s_id,
+        source_type='sugar',
+        amount=record.reward_amount,
+        transaction_type='sugar_create',
+        description=f'新增小确幸：{record.title}，获得{record.reward_amount}元奖励',
+    )
+    period.sugar_record_id = record.s_id
+    period.save(update_fields=['sugar_record_id'])
 
 
 @transaction.atomic

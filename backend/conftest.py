@@ -1114,6 +1114,26 @@ def _patch_selfrun_auto_close_columns(cursor) -> None:
         cursor.execute(f'ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}')
         cursor.execute(f'ALTER TABLE `{table}` ALTER COLUMN `{column}` DROP DEFAULT')
 
+
+def _patch_selfrun_sugar_reward_column(cursor) -> None:
+    """给已存在的 selfrun_period 补 0016 的 sugar_record_id 列（幂等、不删不动）。
+
+    🔴 可空列，直接 `ADD COLUMN ... NULL` 即可 —— 不需要 `DEFAULT b'0'` + `DROP DEFAULT`
+       那套（那套只为「加 NOT NULL 列」准备，见 `_patch_selfrun_auto_close_columns`）。
+    """
+    cursor.execute(
+        """
+        SELECT COLUMN_NAME FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'selfrun_period'
+        """,
+    )
+    existing = {row[0] for row in cursor.fetchall()}
+    if not existing or 'sugar_record_id' in existing:
+        return
+    cursor.execute(
+        "ALTER TABLE `selfrun_period` ADD COLUMN `sugar_record_id` integer NULL  COMMENT '复盘奖励小确幸ID'",
+    )
+
 _CREATE_SELFRUN_METRIC_SQL = """
 CREATE TABLE IF NOT EXISTS `selfrun_metric` (
   `id` integer AUTO_INCREMENT NOT NULL PRIMARY KEY,
@@ -1961,6 +1981,8 @@ def django_db_setup(django_db_setup, django_db_blocker):
             _patch_selfrun_stage_columns(cursor)
             # selfrun 0014（v3.66.10）：到期自动归档开关 + 「系统自动归档」留痕
             _patch_selfrun_auto_close_columns(cursor)
+            # selfrun 0016（v3.68.5）：复盘奖励幂等标记（sugar_record_id）
+            _patch_selfrun_sugar_reward_column(cursor)
             # selfrun 0009（v3.64.20）：池注入流水（原 redemption_pool_inject）
             cursor.execute(_CREATE_SELFRUN_POOL_INJECT_SQL)
             # 作品（v3.62.0）：2 张 managed 表。顺序不能改 ——

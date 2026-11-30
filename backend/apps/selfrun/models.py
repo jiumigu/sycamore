@@ -368,6 +368,13 @@ class SelfRunPeriod(models.Model):
     reopened_at = models.DateTimeField(null=True, blank=True, verbose_name='最近重开于')
     reopen_count = models.IntegerField(default=0, verbose_name='重开次数')
     reopen_reason = models.CharField(max_length=200, blank=True, default='', verbose_name='重开原因')
+    # 🔴 复盘奖励的幂等标记（弱引用，不建外键）：归档判定合格/我超棒时自动发一条小确幸，
+    #    发完把 `s_id` 写进来。判据 = `is None` 才发。
+    #    `reopen_period()` **不重置**这一列：重开是「改判定」，不是「重发奖励」，
+    #    所以重开再归档不会重复加分、也不会按新档位补差价。
+    #    不用「查小确幸表里有没有这一期」做幂等：那条记录可能被手动删掉，查表会漏，
+    #    等于给重复加分留了个口子 —— 独立标记不依赖记录是否还在。
+    sugar_record_id = models.IntegerField(null=True, blank=True, verbose_name='复盘奖励小确幸ID')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 

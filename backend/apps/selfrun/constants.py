@@ -78,6 +78,15 @@ PERIOD_STATUS_CHOICES = [
 # 档位本名（🔴 唯一一份；`choices` 与接口下发都用它，别在别处再写一遍）
 PERIOD_STATUS_LABEL = dict(PERIOD_STATUS_CHOICES)
 
+# 复盘奖励 → 小确幸：归档判定为「合格 / 我超棒」时，自动往小确幸发一条自律奖励。
+# 🔴 快乐程度（分数）与奖励金额**同值**（小确幸现行口径「金额 = 分数」，见 sugar/views.py）。
+# 🔴 只对这两档发：及格 / 活着 / 休耕 / 无记录不发 —— 奖励是「鼓励达标」，不是「记一笔」。
+# 单一真源：`services._grant_period_sugar_reward` 只查这张表，前端 0 个分数数字。
+SUGAR_REWARD_LEVELS = {
+    'great': 8,
+    'on_track': 6,
+}
+
 # 页面按周期类型拼前缀：`PERIOD_PREFIX['weekly'] + '合格'` ⇒ 本周合格
 PERIOD_TYPE_PREFIX = {
     'weekly': '本周',
