@@ -119,6 +119,8 @@ export const allMenuItems: MenuItem[] = [
   { key: 'toolkit', path: '/toolkit', label: '工具箱', icon: 'Tools', group: 'tools' },
   { key: 'toolkit_electricity', path: '/toolkit/electricity-record', label: '用电记录', icon: 'Lightning', group: 'tools' },
   { key: 'toolkit_quotes', path: '/toolkit/quotes', label: '摘录管理', icon: 'Collection', group: 'tools' },
+  // v3.69.0：用词——摘录存句子，用词从句子里记词；与摘录管理上下游，排在其下一格。
+  { key: 'vocab', path: '/vocab', label: '用词', icon: 'CollectionTag', group: 'tools' },
   { key: 'toolkit_ask_library', path: '/toolkit/ask-library', label: 'AI 问答库', icon: 'ChatDotRound', group: 'tools' },
   // v3.68.0：生活资料库——账号/联系方式/地址这类「要时能瞬间查到」的资料。
   // 🔴 默认不归档：它是「要用时立刻找」的模块，藏进归档抽屉会重演「找不到」。

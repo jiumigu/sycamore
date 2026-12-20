@@ -7,6 +7,9 @@
         <span class="header-subtitle">轻量索引 · 深度内容存放在 Obsidian</span>
       </div>
       <div class="header-actions">
+        <el-button @click="goBorrow">
+          🧭 借鉴
+        </el-button>
         <el-button type="primary" @click="openCreate">
           <el-icon><Plus /></el-icon> 新建
         </el-button>
@@ -146,6 +149,7 @@
 import { apiErrorText } from '@/shared/utils/apiError'
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRouter } from 'vue-router'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useSampleStore } from '../stores/sample'
 import type { SampleQueryParams } from '../stores/sample'
@@ -155,6 +159,11 @@ import type { LifeSample, LifeSampleForm, SampleRelevance, SampleStatus } from '
 import { sampleApi } from '../api'
 
 const store = useSampleStore()
+const router = useRouter()
+
+function goBorrow() {
+  router.push('/lifesample/lessons')
+}
 
 const loading = ref(false)
 const searchQuery = ref('')

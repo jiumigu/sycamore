@@ -167,7 +167,7 @@
 
 <script setup lang="ts">
 import { reactive, ref, onMounted } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, WarningFilled } from '@element-plus/icons-vue'
 import { getGoalList } from '@/modules/goals/api/goalApi'
 import { getTodayPending } from '@/modules/inbox/api/inboxApi'
@@ -180,6 +180,8 @@ import RunwayCard from '@/modules/selfrun/components/RunwayCard.vue'
 import DailyGuardCard from '@/modules/temporal/components/DailyGuardCard.vue'
 import QuoteCard from '@/modules/toolkit/components/QuoteCard.vue'
 import type { InboxItem } from '@/modules/inbox/types/inboxTypes'
+import { getProfile, updateProfile } from '@/core/privacy/api/privacyApi'
+import { apiErrorText } from '@/shared/utils/apiError'
 
 interface AlertItem {
   type: 'danger' | 'warning'
@@ -193,19 +195,54 @@ interface RetroItem {
 }
 
 // ─── 系统箴言 ───
-const motto = ref(localStorage.getItem('dashboard_motto') || '这个系统服务于 _____')
+// 后端 profile.motto 为唯一真源（v3.68.10）：不再读 localStorage —— 那会按「源」隔离，
+// 换个访问地址就各读各的旧值。空串 = 未设置，显示占位文案。
+const motto = ref('这个系统服务于 _____')
 
 async function editMotto() {
+  let value: string
   try {
-    const { value } = await ElMessageBox.prompt('修改你的系统宣言', '编辑', {
+    ;({ value } = await ElMessageBox.prompt('修改你的系统宣言', '编辑', {
       inputValue: motto.value,
       confirmButtonText: '保存',
       cancelButtonText: '取消',
-    })
-    motto.value = value
-    localStorage.setItem('dashboard_motto', value)
+    }))
   } catch {
-    // cancelled
+    return // 取消
+  }
+  try {
+    await updateProfile({ motto: value })
+    motto.value = value
+    ElMessage.success('宣言已保存')
+  } catch (err) {
+    ElMessage.error(apiErrorText(err, '保存失败'))
+  }
+}
+
+/**
+ * 一次性迁移：把 localStorage 里的旧宣言搬进后端（v3.68.10 之前只有 localStorage）。
+ *
+ * 🔴 只在后端 `motto` 为空时迁（非空说明已迁过，绝不覆盖），迁完删本地 key，
+ *    让其它「源」以后读到的都是后端唯一值，旧值不再有「复活」的机会。
+ *    迁移发生在组件生命周期里，不是 GET /core/profile/ 里写库（不违反「GET 不写库」）。
+ */
+async function migrateMottoOnce() {
+  try {
+    const profile = await getProfile()
+    if (profile.data.motto) {
+      // 后端已有真值：以它为准，顺手清掉本地旧 key（别的「源」不再读旧值）
+      motto.value = profile.data.motto
+      localStorage.removeItem('dashboard_motto')
+      return
+    }
+    const local = localStorage.getItem('dashboard_motto')
+    if (!local) return // 后端空 + 本地也无 → 保持占位文案
+    // 一次性迁移：后端空 + 本地有 → 搬进后端，迁完删本地
+    await updateProfile({ motto: local })
+    motto.value = local
+    localStorage.removeItem('dashboard_motto')
+  } catch {
+    // 后端不可达时不动 localStorage —— 保留旧值，下次打开再试
   }
 }
 
@@ -341,6 +378,7 @@ async function refreshAll() {
 
 onMounted(() => {
   // 各自独立加载，不互相阻塞（金句由组件自己在 onMounted 里取）
+  migrateMottoOnce()
   fetchGoalStats()
   fetchWeekStats()
   fetchPendingItems()

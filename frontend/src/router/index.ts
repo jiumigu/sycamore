@@ -166,6 +166,12 @@ const routes: RouteRecordRaw[] = [
   { path: '/sugar/joy-types', name: 'sugar-joy-types', component: () => import('@/modules/sugar/views/JoyTypeChart.vue'), meta: { title: '快乐偏好图谱' } },
   { path: '/treasure', name: 'treasure', component: () => import('@/modules/treasure/views/TreasureHub.vue'), meta: { title: '好东西档案馆' } },
   { path: '/lifesample', name: 'lifesample', component: () => import('@/modules/lifesample/views/Index.vue'), meta: { title: '人生样本' } },
+  // 人生借鉴（v3.68.11）：以「我的议题」为中心的借鉴闭环。
+  // ⚠️ 不占侧边栏菜单项 —— 入口在人生样本页头「🧭 借鉴」按钮（回看是低频动作）。
+  // 🔴 path 挂在 `/lifesample/` 之下而非平级：侧边栏高亮用
+  //    `route.path.startsWith('/lifesample')`，挂父路径之下才亮「人生样本」。
+  //    ⚠️ 别顺手删这条路由：页头按钮指向它，删路由＝点开空白页（本项目老坑）。
+  { path: '/lifesample/lessons', name: 'lifesample-lessons', component: () => import('@/modules/lifesample/views/BorrowView.vue'), meta: { title: '人生借鉴' } },
 
   // 财富管理
   {
@@ -542,6 +548,11 @@ const routes: RouteRecordRaw[] = [
   //    页内没有二级导航；塞进 children 会让 URL 变 /toolkit/lifeinfo 且与菜单 path 不一致。
   // 顶栏全局搜索点结果会带 ?focus=<item_id> 来直达详情。
   { path: '/lifeinfo', name: 'lifeinfo', component: () => import('@/modules/lifeinfo/views/LifeInfoView.vue'), meta: { title: '生活资料库' } },
+
+  // 用词（v3.69.0）：读书遇到的词 + 可空的糙话挂钩。
+  // 🔴 独立顶级路由（与 /lifeinfo 同理，不塞 /toolkit children）。
+  // 从摘录管理「记成用词」跳来会带 ?quote=<id>，页面据此预填表单。
+  { path: '/vocab', name: 'vocab', component: () => import('@/modules/vocab/views/VocabView.vue'), meta: { title: '用词' } },
 
   // 展厅（对外输出端口）—— 可被潜在客户走进去看的策展空间。
   // 预览是只读展示，策展编辑是「选什么、怎么写」的唯一出口。

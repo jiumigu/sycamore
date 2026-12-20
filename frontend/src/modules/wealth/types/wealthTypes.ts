@@ -358,7 +358,7 @@ export interface AssetSummary {
   total: number
   financial_assets: number
   total_assets: number
-  /** 物件净值（自用资产，v3.64.91）—— total_assets 已含它 */
+  /** 物件净值（自用资产，v3.64.91）—— total_assets 已含它；最新一期按今天重算（v3.69.5） */
   property_net_value: number
   net_worth: number
   borrow: number
@@ -583,10 +583,12 @@ export const FLAG_OPTIONS = [
 // 三年赎回期 · 账单赎回归属标记
 // ══════════════════════════════════════════
 
-/** 赎回归属四档（上线版，跑 2 个月复盘后可能拆「过渡」）
+/** 赎回归属三档（v3.69.4 起「不计入」拆成独立开关 exclude_from_period）
  *  ⚠️ 与时间侧的 L1 归因（成长/谋生/维持/流失）**不是同一把尺子**：
- *  这边问「这笔钱服务哪个阶段/对象」，时间侧问「这段时间的价值归向」。切勿互换。 */
-export const PERIOD_TAGS = ['为自己', '过渡', '为别人', '不计入'] as const
+ *  这边问「这笔钱服务哪个阶段/对象」，时间侧问「这段时间的价值归向」。切勿互换。
+ *  ⚠️ 「不计入」不再是 period_tag 的值，而是 wealth_bill_list.exclude_from_period
+ *     （布尔开关）—— 见下方 PERIOD_TAG_FILTER_OPTIONS 把它作为筛选项单独保留。 */
+export const PERIOD_TAGS = ['为自己', '过渡', '为别人'] as const
 export type PeriodTag = (typeof PERIOD_TAGS)[number]
 
 /** 赎回归属标签/配色（涨红跌绿之外的独立语义色） */
@@ -598,10 +600,11 @@ export const PERIOD_TAG_META: Record<string, { label: string; color: string; bg:
   unmarked: { label: '未标记', color: '#9CA3AF', bg: '#F3F4F6' },
 }
 
-/** 赎回归属筛选下拉选项 */
+/** 赎回归属筛选下拉选项（「不计入」是独立开关，但仍作为筛选项保留） */
 export const PERIOD_TAG_FILTER_OPTIONS = [
   { label: '未标记', value: 'unmarked' },
   ...PERIOD_TAGS.map((t) => ({ label: t, value: t })),
+  { label: '不计入', value: '不计入' },
 ]
 
 /** 赎回归属小结项 */
@@ -609,6 +612,20 @@ export interface PeriodTagStat {
   period_tag: string
   count: number
   total: number
+}
+
+// ══════════════════════════════════════════
+// 消费效果（v3.69.4）：旺自己 / 克自己 —— 与必要性正交
+// ══════════════════════════════════════════
+
+/** 消费效果：买回来之后「花得值不值」（necessity 问的是事前「该不该花」）。空 = 未标记。 */
+export const EFFECT_VALUES = ['旺自己', '克自己'] as const
+export type EffectValue = (typeof EFFECT_VALUES)[number]
+
+/** 消费效果标签/配色 */
+export const EFFECT_META: Record<string, { label: string; color: string; bg: string }> = {
+  旺自己: { label: '旺自己', color: '#10B981', bg: '#D1FAE5' },
+  克自己: { label: '克自己', color: '#F87171', bg: '#FEE2E2' },
 }
 
 // ══════════════════════════════════════════

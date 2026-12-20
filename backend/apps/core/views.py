@@ -193,6 +193,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
         fields = [
             'user_id', 'privacy_mode', 'logseq_path',
             'quote_pool_max_len', 'quote_pool_len_range',
+            'motto',
         ]
 
     def get_quote_pool_len_range(self, obj) -> list:

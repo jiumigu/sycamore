@@ -60,6 +60,10 @@ INSTALLED_APPS = [
     # 生活资料库（v3.68.0）：一条=一个信息点（账号/联系方式/地址…）。
     # 只存信息本身不存密码；不进任何统计口径，与其余 app 无依赖 ⇒ 排末尾。
     'apps.lifeinfo',
+    # 用词（v3.69.0）：读书遇到的词 + 可空的糙话挂钩。
+    # ⚠️ quote 外键指向 toolkit.Quote（SET_NULL），故排在 toolkit 之后；
+    #    不进任何统计口径，与其余 app 无依赖。
+    'apps.vocab',
 ]
 
 MIDDLEWARE = [

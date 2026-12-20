@@ -1,6 +1,6 @@
 # Book — 书籍阅读
 
-> 文档对齐 v3.64.79 ｜ 最后核对 2026-11-18
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 ## Models
 | Model | Table | 用途 |
@@ -64,3 +64,14 @@ v3.64.79 之前 `summary` 里 `status='已完成'` 就是这么漏的，漏了�
 
 选中后的状态推进：`to_read` → `reading`；**`shelved` → `reading`**（捡回来了，留着「搁置」与指针矛盾）；
 `reading` / `rereading` 不动（降级会抹掉「第几遍」）。
+
+## 作者榜：门槛、排序、归一化都在后端（v3.64.96）
+
+`GET /books/authors/`（`BookAuthorRankingView` → `BookService.author_ranking()`），**不分页、只读**。
+
+- **分母 = `finished` + `abandoned`**（真读过）；待读 / 在读 / 搁置不算。
+- **平均分只算 `recommend` 1–5**；`0` 是「禁止阅读」这个**判决**不是分数，排除出平均、单列 `banned_count`（不静默丢）。
+- **排序**：进榜（≥ `AUTHOR_RANK_MIN_BOOKS`=2 本）在前 → 平均分降序 → 本数降序 → 名字；`avg_recommend=None`（全没评分）排同组末尾，**不是 0 分**。
+- **归一化只在聚合时做，不写回** `book_read_list.author`（`[美] 布赖恩·…` → `布赖恩·…` 是改用户数据，改不改由用户按 `dirty` 逐条定）。
+- 出参 `summary` 带 `qualified_count` / `single_count` / `missing_author_count`，前端**不再排序、不再筛门槛**（判据全在服务端一份）。
+

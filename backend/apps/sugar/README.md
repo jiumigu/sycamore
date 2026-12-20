@@ -1,6 +1,6 @@
 # Sugar — 小确幸
 
-> 文档对齐 v3.64.66 ｜ 最后核对 2026-11-14
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 ## Models
 | Model | Table | 用途 |
@@ -138,6 +138,14 @@
 - 同一条记录里同一个标签写两遍只算一条（计数单位是「记录」不是「出现」）。
 
 筛选同样走 `_apply_record_scope()`，列表 / 分类统计 / 两份选项接口**四者共用**。
+
+## 复盘达标自动生成小确幸（v3.68.5）
+
+自我运转周 / 月复盘归档时，判定「合格」（`on_track`）或「我超棒」（`great`）会自动往小确幸记一条自律奖励：快乐程度 = 奖励金额（合格 6 分 / 我超棒 8 分），标题形如「本周复盘合格」，`tags='复盘奖励'`，记在归档日（`closed_at` 本地日期）。
+
+- 单一真源：分数只写在 `selfrun/constants.SUGAR_REWARD_LEVELS`（`great:8 / on_track:6`），前端零个分数数字。
+- 🔴 这条路**绕过 sugar 的 `perform_create`**：`selfrun.services._grant_period_sugar_reward()` 直接 `SugarRecord.objects.create(reward_synced=True)` 再调 `RewardPoolService.add_reward(source_type='sugar')`，与归档同事务（归档失败整体回滚，不会「奖励发了、归档没成」）。改小确幸写入逻辑时别只改 serializer —— 这一条不走它。
+- 幂等靠 `selfrun_period.sugar_record_id`：已发过就跳过；`reopen_period()` **不重置**这一列 ⇒ 重开再归档不重复发、也不按新档位补差价。
 
 ## API Endpoints
 

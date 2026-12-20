@@ -13,6 +13,19 @@
       <span class="sum-grand">共 {{ statsGrand.count }} 笔 / ¥{{ formatAmount(statsGrand.total, 0) }}</span>
     </div>
 
+    <!-- 消费效果小结（旺自己/克自己/未标记，仅支出） -->
+    <div class="necessity-summary effect-summary">
+      <span class="sum-label"><el-icon><DataAnalysis /></el-icon> 消费效果</span>
+      <span v-for="s in effectStatsList" :key="s.effect" class="sum-item">
+        <el-tag :style="effectTagStyle(s.effect)" size="small" effect="plain">
+          {{ s.effect === 'unmarked' ? '未标记' : s.effect }}
+        </el-tag>
+        {{ s.count }} 笔
+        <b>¥{{ formatAmount(s.total, 0) }}</b>
+      </span>
+      <span class="sum-grand">共 {{ effectStatsGrand.count }} 笔 / ¥{{ formatAmount(effectStatsGrand.total, 0) }}</span>
+    </div>
+
     <!-- 赎回归属小结（为自己/过渡/为别人/不计入/未标记，收入支出合计） -->
     <div class="necessity-summary period-summary">
       <span class="sum-label"><el-icon><Collection /></el-icon> 赎回归属</span>
@@ -58,11 +71,31 @@
         </template>
       </el-dropdown>
 
+      <el-dropdown trigger="click" :disabled="!canBatch" @command="applyBatchEffect">
+        <el-button :disabled="!canBatch">
+          批量效果<el-badge v-if="selectedExpenseCount" :value="selectedExpenseCount" class="batch-badge" />
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-for="e in EFFECT_VALUES" :key="e" :command="e">
+              <el-tag :style="effectTagStyle(e)" size="small" effect="plain">{{ e }}</el-tag>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+
       <el-select
         v-model="necessityFilter" size="small" clearable placeholder="必要性" style="width: 110px"
         @change="reloadFromFilter"
       >
         <el-option v-for="o in necessityFilterOptions" :key="o.value" :label="o.label" :value="o.value" />
+      </el-select>
+
+      <el-select
+        v-model="effectFilter" size="small" clearable placeholder="效果" style="width: 100px"
+        @change="reloadFromFilter"
+      >
+        <el-option v-for="o in effectFilterOptions" :key="o.value" :label="o.label" :value="o.value" />
       </el-select>
 
       <el-select
@@ -123,15 +156,30 @@
           <span v-else class="muted">-</span>
         </template>
       </el-table-column>
-      <el-table-column label="归属" width="116">
+      <el-table-column label="效果" width="106">
         <template #default="{ row }">
           <el-select
-            size="small" :model-value="row.period_tag || ''" style="width: 110px"
-            @change="(v: string) => onRowPeriodTagChange(row, v)"
+            v-if="row.transaction_type === '支出'"
+            size="small" :model-value="row.effect || ''" style="width: 100px"
+            @change="(v: string) => onRowEffectChange(row, v)"
           >
-            <el-option label="未标记" value="" />
-            <el-option v-for="t in PERIOD_TAGS" :key="t" :label="t" :value="t" />
+            <el-option v-for="o in effectSelectOptions" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
+          <span v-else class="muted">-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="归属" width="150">
+        <template #default="{ row }">
+          <div class="period-cell">
+            <el-select
+              size="small" :model-value="row.period_tag || ''" style="width: 100px"
+              @change="(v: string) => onRowPeriodTagChange(row, v)"
+            >
+              <el-option label="未标记" value="" />
+              <el-option v-for="t in PERIOD_TAGS" :key="t" :label="t" :value="t" />
+            </el-select>
+            <el-tag v-if="row.exclude_from_period" size="small" type="info" effect="plain">不计入</el-tag>
+          </div>
         </template>
       </el-table-column>
       <el-table-column label="分类" width="76" prop="category" show-overflow-tooltip />
@@ -198,10 +246,20 @@
             <el-radio-button value="">不标记</el-radio-button>
           </el-radio-group>
         </el-form-item>
+        <el-form-item v-if="form.transaction_type === '支出'" label="效果">
+          <el-radio-group v-model="form.effect">
+            <el-radio-button v-for="e in EFFECT_VALUES" :key="e" :value="e">{{ e }}</el-radio-button>
+            <el-radio-button value="">不标记</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item label="赎回归属">
           <el-select v-model="form.period_tag" clearable placeholder="选择归属（收入支出都标）" style="width: 100%">
             <el-option v-for="t in PERIOD_TAGS" :key="t" :label="t" :value="t" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="不计入归属期">
+          <el-switch v-model="form.exclude_from_period" />
+          <span class="inject-hint">开 = 这笔钱不算进 3 年归属期的「为自己净消耗」</span>
         </el-form-item>
         <!-- 中途注入只对收入有意义：注入是「钱进来」。
              🔴 它和「赎回归属」是**两把正交的尺子**：归属管「这笔钱算不算自己的生活支出」，
@@ -262,7 +320,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search, DataAnalysis, Collection } from '@element-plus/icons-vue'
 import * as wealthApi from '../api/wealthApi'
-import { PERIOD_TAGS, PERIOD_TAG_META, PERIOD_TAG_FILTER_OPTIONS } from '../types/wealthTypes'
+import { PERIOD_TAGS, PERIOD_TAG_META, PERIOD_TAG_FILTER_OPTIONS, EFFECT_VALUES, EFFECT_META } from '../types/wealthTypes'
 import { listPoolInjects, setPoolInject } from '@/modules/selfrun/api/selfrunApi'
 import { formatAmount, formatSignedAmount } from '@/shared/utils/format'
 
@@ -282,10 +340,24 @@ const necessityFilterOptions = [
   { label: '未标记', value: 'unmarked' },
   ...NECESSITY_CHOICES.map((n) => ({ label: n, value: n })),
 ]
+const effectFilterOptions = [
+  { label: '未标记', value: 'unmarked' },
+  ...EFFECT_VALUES.map((n) => ({ label: n, value: n })),
+]
 const necessitySelectOptions = [
   ...NECESSITY_CHOICES.map((n) => ({ label: n, value: n })),
   { label: '未标记', value: '' },
 ]
+const effectSelectOptions = [
+  ...EFFECT_VALUES.map((n) => ({ label: n, value: n })),
+  { label: '未标记', value: '' },
+]
+
+/** 消费效果标签配色（旺自己=绿、克自己=红） */
+function effectTagStyle(v: string) {
+  const m = EFFECT_META[v]
+  return m ? { color: m.color, borderColor: m.color, backgroundColor: m.bg } : {}
+}
 
 // ─── 赎回归属 ───
 function periodTagStyle(tag: string) {
@@ -303,6 +375,7 @@ const selectedRows = ref<any[]>([])
 // ─── 筛选 ───
 const billTypeFilter = ref('')
 const necessityFilter = ref('')
+const effectFilter = ref('')
 const periodTagFilter = ref('')
 const billSearch = ref('')
 const billDateRange = ref<[string, string] | null>(null)
@@ -344,6 +417,7 @@ function applySearch() {
 function resetFilters() {
   billTypeFilter.value = ''
   necessityFilter.value = ''
+  effectFilter.value = ''
   periodTagFilter.value = ''
   billSearch.value = ''
   rangeTouched.value = false
@@ -363,6 +437,7 @@ function filterParams() {
   const params: Record<string, unknown> = {}
   if (billTypeFilter.value) params.transaction_type = billTypeFilter.value
   if (necessityFilter.value) params.necessity = necessityFilter.value
+  if (effectFilter.value) params.effect = effectFilter.value
   if (periodTagFilter.value) params.period_tag = periodTagFilter.value
   if (billDateRange.value?.length === 2) {
     params.date_from = billDateRange.value[0]
@@ -412,6 +487,10 @@ const statsGrand = ref({ count: 0, total: 0 })
 const periodStatsList = ref<{ period_tag: string; count: number; total: number }[]>([])
 const periodStatsGrand = ref({ count: 0, total: 0 })
 
+// ─── 消费效果小结（仅支出） ───
+const effectStatsList = ref<{ effect: string; count: number; total: number }[]>([])
+const effectStatsGrand = ref({ count: 0, total: 0 })
+
 async function loadStats() {
   try {
     const params: Record<string, unknown> = { transaction_type: '支出' }
@@ -430,6 +509,7 @@ async function loadStats() {
     statsGrand.value = { count: 0, total: 0 }
   }
   await loadPeriodTagStats()
+  await loadEffectStats()
 }
 
 async function loadPeriodTagStats() {
@@ -448,6 +528,25 @@ async function loadPeriodTagStats() {
   } catch {
     periodStatsList.value = []
     periodStatsGrand.value = { count: 0, total: 0 }
+  }
+}
+
+async function loadEffectStats() {
+  try {
+    const params: Record<string, unknown> = { transaction_type: '支出' }
+    if (billDateRange.value?.length === 2) {
+      params.date_from = billDateRange.value[0]
+      params.date_to = billDateRange.value[1]
+    }
+    const res = await wealthApi.getEffectStats(params)
+    effectStatsList.value = (res.data?.summary || []).filter((s: any) => s.count > 0)
+    effectStatsGrand.value = {
+      count: res.data?.grand_count ?? 0,
+      total: res.data?.grand_total ?? 0,
+    }
+  } catch {
+    effectStatsList.value = []
+    effectStatsGrand.value = { count: 0, total: 0 }
   }
 }
 
@@ -486,6 +585,20 @@ async function applyBatchPeriodTag(tag: string) {
   }
 }
 
+async function applyBatchEffect(effect: string) {
+  if (!canBatch.value) return
+  const ids = selectedRows.value.filter((r) => r.transaction_type === '支出').map((r) => r.id)
+  try {
+    const res = await wealthApi.batchSetEffect(ids, effect)
+    ElMessage.success(`已批量标记 ${res.data?.updated ?? ids.length} 笔为「${effect}」`)
+    selectedRows.value = []
+    loadBills()
+    loadStats()
+  } catch {
+    ElMessage.error('批量标记失败')
+  }
+}
+
 // ─── 行内快速改必要性 ───
 async function onRowNecessityChange(row: any, val: string) {
   const prev = row.necessity || ''
@@ -495,6 +608,19 @@ async function onRowNecessityChange(row: any, val: string) {
     loadStats()
   } catch {
     row.necessity = prev
+    ElMessage.error('修改失败')
+  }
+}
+
+// ─── 行内快速改消费效果（仅支出） ───
+async function onRowEffectChange(row: any, val: string) {
+  const prev = row.effect || ''
+  row.effect = val
+  try {
+    await wealthApi.updateBill(row.id, { effect: val })
+    loadEffectStats()
+  } catch {
+    row.effect = prev
     ElMessage.error('修改失败')
   }
 }
@@ -518,7 +644,8 @@ const saving = ref(false)
 const editingId = ref<number | null>(null)
 const form = reactive({
   transaction_type: '支出', amount: 0, date: '', category: '', subcategory: '',
-  merchant: '', notes: '', necessity: '', period_tag: '', pool_inject: false,
+  merchant: '', notes: '', necessity: '', effect: '', period_tag: '',
+  exclude_from_period: false, pool_inject: false,
 })
 
 /** 已标为「中途注入」的账单 id。**只用来预填表单开关**，不参与列表渲染。 */
@@ -551,13 +678,18 @@ function openForm(row?: any) {
   form.merchant = row?.merchant || ''
   form.notes = row?.notes || ''
   form.necessity = row?.transaction_type === '支出' ? (row?.necessity || '') : ''
+  form.effect = row?.transaction_type === '支出' ? (row?.effect || '') : ''
   form.period_tag = row?.period_tag || ''
+  form.exclude_from_period = row?.exclude_from_period ?? false
   form.pool_inject = row?.id != null && poolInjectIds.value.has(row.id)
   formVisible.value = true
 }
 
 function onTypeChange(t: string) {
-  if (t === '收入') form.necessity = ''
+  if (t === '收入') {
+    form.necessity = ''
+    form.effect = ''
+  }
   // 支出不能标注入（后端也会拒），切回支出时把开关连同状态一起归零 ——
   // 否则「切到支出再切回收入」会让一个看不见的 `true` 留在这里
   if (t !== '收入') form.pool_inject = false
@@ -574,7 +706,10 @@ async function saveBill() {
     //    必须从账单 payload 里摘掉，否则会被账单接口当成未知字段
     const payload: Record<string, unknown> = { ...form }
     delete payload.pool_inject
-    if (form.transaction_type === '收入') payload.necessity = ''
+    if (form.transaction_type === '收入') {
+      payload.necessity = ''
+      payload.effect = ''
+    }
     payload.date = form.date || new Date().toISOString().slice(0, 19).replace('T', ' ')
 
     let billId = editingId.value
@@ -643,6 +778,13 @@ onMounted(() => {
   font-size: 12px;
   color: var(--el-text-color-secondary);
   line-height: 1.6;
+}
+
+/* 归属列：select 旁并排一个「不计入」小标 */
+.period-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .necessity-summary {

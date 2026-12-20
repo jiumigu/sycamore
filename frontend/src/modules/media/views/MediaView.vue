@@ -155,7 +155,8 @@
     >
       <el-table-column label="片名" min-width="220" show-overflow-tooltip>
         <template #default="{ row }">
-          <span class="cell-title">{{ row.title }}</span>
+          <!-- 点片名 = 看详情（只读）：一句话点评全文、评分、日期都在那儿，不必先点「编辑」 -->
+          <span class="cell-title" @click="openDetail(row)">{{ row.title }}</span>
         </template>
       </el-table-column>
       <el-table-column label="主创" width="140" show-overflow-tooltip>
@@ -335,6 +336,48 @@
         <el-button type="primary" :loading="store.submitting" @click="handleSubmit">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- ── 只读详情 ─────────────────────────────────────── -->
+    <el-dialog
+      v-model="detailVisible"
+      title="影视详情"
+      width="560px"
+      :close-on-click-modal="false"
+    >
+      <template v-if="detailItem">
+        <el-descriptions :column="2" border class="detail-desc">
+          <el-descriptions-item label="片名">{{ detailItem.title }}</el-descriptions-item>
+          <el-descriptions-item label="主创">{{ detailItem.creator || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="形态">{{ detailItem.form_display }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ detailItem.status_display }}</el-descriptions-item>
+          <el-descriptions-item label="评分">
+            <span v-if="detailItem.rating === null || detailItem.rating === undefined" class="is-empty">—</span>
+            <span v-else>{{ detailItem.rating }} 星</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="进度">{{ progressText(detailItem) }}</el-descriptions-item>
+          <el-descriptions-item label="开始日">
+            <span :class="{ 'is-empty': !detailItem.started_on }">{{ detailItem.started_on || '—' }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="结束日">
+            <span :class="{ 'is-empty': !detailItem.closed_on }">{{ detailItem.closed_on || '—' }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="标签" :span="2">
+            <span :class="{ 'is-empty': !detailItem.tags }">{{ detailItem.tags || '—' }}</span>
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <!-- 一句话点评全文：列表里不放它（长文会撑爆行高），这里铺开看全 -->
+        <div class="detail-note">
+          <div class="detail-note-label">一句话</div>
+          <div class="detail-note-text" :class="{ 'is-empty': !detailItem.note }">{{ detailItem.note || '—' }}</div>
+        </div>
+      </template>
+
+      <template #footer>
+        <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button type="primary" @click="editFromDetail">编辑</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -364,6 +407,10 @@ const formRef = ref<FormInstance>()
 const form = ref(emptyMediaForm())
 /** `el-rate` 只吃 number：0 表示「没评」，提交时再映射回 `null` */
 const ratingValue = ref(0)
+
+// ── 只读详情 ──
+const detailVisible = ref(false)
+const detailItem = ref<MediaItem | null>(null)
 
 const filters = reactive({
   status: '' as MediaStatus | '',
@@ -483,6 +530,20 @@ function openEdit(row: MediaItem) {
   ratingValue.value = row.rating ?? 0
   dialogVisible.value = true
   formRef.value?.clearValidate()
+}
+
+/** 点片名看详情（只读）。列表接口已把全部字段都发了，直接用行数据，不额外请求。 */
+function openDetail(row: MediaItem) {
+  detailItem.value = row
+  detailVisible.value = true
+}
+
+/** 详情弹窗里的「编辑」：关详情、开编辑（复用同一个 openEdit）。 */
+function editFromDetail() {
+  if (!detailItem.value) return
+  const row = detailItem.value
+  detailVisible.value = false
+  openEdit(row)
 }
 
 /** 切到「看完 / 弃剧」时把结束日默认成今天；切回开放状态则清空。
@@ -670,9 +731,35 @@ onMounted(() => {
   background: var(--el-bg-color);
   border-radius: 6px;
   :deep(.row-closed) { color: var(--el-text-color-regular); }
-  .cell-title { color: var(--el-text-color-primary); font-weight: 500; }
+  .cell-title {
+    color: var(--el-color-primary);
+    font-weight: 500;
+    cursor: pointer;
+    &:hover { text-decoration: underline; }
+  }
   .cell-rating { color: var(--el-text-color-primary); }
   .creator-link { font-weight: 400; }
+}
+
+.detail-desc { margin-bottom: 16px; }
+
+.detail-note {
+  .detail-note-label {
+    margin-bottom: 6px;
+    font-size: 13px;
+    color: var(--el-text-color-secondary);
+  }
+  .detail-note-text {
+    padding: 12px 14px;
+    border-radius: 6px;
+    background: var(--el-fill-color-light);
+    color: var(--el-text-color-primary);
+    font-size: 14px;
+    line-height: 1.7;
+    /* 全文铺开：保留换行、长词折行，不设高度上限 */
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
 }
 
 .is-empty { color: var(--el-text-color-placeholder); }

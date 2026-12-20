@@ -55,6 +55,15 @@ class UserProfile(models.Model):
         verbose_name='金句池长度上限',
         help_text='超过这个字数的摘录不会出现在「每日金句」卡上（仍保留在摘录管理中）',
     )
+    # 系统宣言（v3.68.10）：仪表盘顶部一句话，原本只存浏览器 localStorage（按「源」隔离，
+    # 换个访问地址就各读各的旧值）。升到后端 profile，跨源唯一，仪表盘与「系统设置」同写这一列。
+    motto = models.CharField(
+        max_length=200,
+        blank=True,
+        default='',
+        verbose_name='系统宣言',
+        help_text='仪表盘顶部的系统宣言（在「系统设置」里可改；空串 = 未设置，前端显示占位文案）',
+    )
 
     class Meta:
         db_table = 'core_user_profile'

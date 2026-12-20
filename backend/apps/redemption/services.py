@@ -68,7 +68,8 @@ def compute_pool_balance(principal, start, end, injected=0.0, exclude_bill_ids=(
 
     start_dt, end_dt = _window_bounds(start, end)
     bills = WealthBillList.objects.filter(
-        user_id=1, period_tag='为自己', date__gte=start_dt, date__lt=end_dt,
+        user_id=1, period_tag='为自己', exclude_from_period=False,
+        date__gte=start_dt, date__lt=end_dt,
     )
     exclude = list(exclude_bill_ids or ())
     if exclude:
@@ -117,7 +118,8 @@ def compute_avg_daily_self_net_detail(start, end, days=30):
     sample_days = min((anchor - lo).days + 1, days)
     start_dt, end_dt = _window_bounds(lo, anchor)
     agg = WealthBillList.objects.filter(
-        user_id=1, period_tag='为自己', date__gte=start_dt, date__lt=end_dt,
+        user_id=1, period_tag='为自己', exclude_from_period=False,
+        date__gte=start_dt, date__lt=end_dt,
     ).aggregate(
         net=Sum(Case(
             When(transaction_type='支出', then=F('amount')),
@@ -184,15 +186,20 @@ def compute_tier_stats(start, end):
     rows = (
         WealthBillList.objects
         .filter(user_id=1, date__gte=start_dt, date__lt=end_dt)
-        .values('period_tag')
+        .values('period_tag', 'exclude_from_period')
         .annotate(cnt=Count('id'), total=Sum('amount'))
     )
-    bucket = {n: {'count': 0, 'total': 0.0} for n in (*PERIOD_TAG_CHOICES, 'unmarked')}
+    # 「不计入」已拆成独立开关（v3.69.4）：四档展示不变，但「不计入」档由
+    # exclude_from_period 派生，不再是 period_tag 的一个值。
+    bucket = {n: {'count': 0, 'total': 0.0} for n in (*PERIOD_TAG_CHOICES, '不计入', 'unmarked')}
     for r in rows:
-        n = r['period_tag'] or ''
-        key = n if n in bucket else 'unmarked'
-        bucket[key]['count'] = r['cnt'] or 0
-        bucket[key]['total'] = round(float(r['total'] or 0), 2)
+        if r['exclude_from_period']:
+            key = '不计入'
+        else:
+            n = r['period_tag'] or ''
+            key = n if n in bucket else 'unmarked'
+        bucket[key]['count'] += r['cnt'] or 0
+        bucket[key]['total'] += round(float(r['total'] or 0), 2)
     return [
         {'period_tag': k, 'count': v['count'], 'total': v['total']}
         for k, v in bucket.items()

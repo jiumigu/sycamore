@@ -791,6 +791,11 @@ def commit_records(
             'created_at': now,
             'updated_at': now,
             'user_id': user_id,
+            # v3.69.4 新增列：导入的 CSV 不含这两列，落库用默认值。
+            # 🔴 exclude_from_period 是 NOT NULL，不能像 effect 那样漏给 None
+            #    （列清单跟着模型走会自动带上它，漏给 None 会整批 1048 失败）。
+            'effect': None,
+            'exclude_from_period': 0,
         }
         return [values.get(f.name) for f in fields]
 

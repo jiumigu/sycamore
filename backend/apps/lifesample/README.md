@@ -1,6 +1,6 @@
 # LifeSample — 人生样本
 
-> 文档对齐 v3.64.5 ｜ 最后核对 2026-10-29
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 轻量索引人生参照样本，深度内容存放在 Obsidian。Sycamore 侧只存索引（姓名/别名/类型/标签/一句话简介/Obsidian 路径/我的笔记），Obsidian 仓库按 `frontmatter` 扫描自动关联。
 
@@ -10,6 +10,12 @@
 |-------|-------|------|
 | LifeSample | life_sample | 人生样本索引（name/alias/sample_type/tags JSON/summary/obsidian_path/my_note/related_goals/related_diary JSON + status/verified_at/reviewed_at/relevance/relevance_reason） |
 | ObsidianConfig | obsidian_config | Obsidian 集成配置（单例 id=1：enabled/vault_path/samples_folder） |
+| LifeIssue | life_issue | 人生议题（借鉴闭环的锚点：title/category/status/note，category 只作筛选用） |
+| LifeLesson | life_lesson | 借鉴卡（issue FK 必填/sample FK 可空/person_name/source/quote/dilemma/response/my_move/outcome/reviewed_at） |
+
+> **人生议题 `LifeIssue`**：`status` ∈ 活跃/已搁置/已解决；`category` ∈ 谋生/自我/关系/兴趣（可空，只筛选用）。`status_label`/`category_label` 为只读属性输出中文标签。
+>
+> **借鉴卡 `LifeLesson`**：`issue` 必填（`CASCADE`，删议题连带删卡）；`sample` 可空（`SET_NULL`，影视里「突然想到的人」先只记 `person_name`）；`reviewed_at` 只读，由 `save()` 维护 —— 有 `outcome` 补时间戳、清空 `outcome` 清时间戳。
 
 > **状态管理**：`status` ∈ 已收集/已核实/已审阅；`relevance` ∈ 高度借鉴/参考/了解。`verified_at`/`reviewed_at` 为只读，由 `save()` 在状态推进时自动补齐（模型属性 `status_label`/`relevance_label` 输出中文标签）。
 
@@ -45,5 +51,11 @@
 | GET/POST | /obsidian/config/ | 集成配置（单例：GET 取 / POST 局部更新） |
 | GET | /obsidian/scan/ | 扫描样本文件夹（预览），返回扩展字段数组 |
 | GET | /obsidian/open/&lt;path&gt;/ | 打开 Obsidian 文件，返回 `{uri}`（绝对路径，Obsidian 可直接解析） |
+| GET/POST | /issues/ | 议题列表（**不分页**，?status=&category= 筛选，含 `lesson_count`）/ 创建 |
+| GET/PATCH/DELETE | /issues/&lt;pk&gt;/ | 议题详情 / 更新 / 删除（**CASCADE 连带删卡**） |
+| GET/POST | /lessons/ | 借鉴卡列表（**不分页**，?issue=&pending=1 筛选）/ 创建 |
+| GET/PATCH/DELETE | /lessons/&lt;pk&gt;/ | 借鉴卡详情 / 更新 / 删除 |
 
 > `LifeSampleViewSet` 设 `pagination_class = None`（轻量索引，前端直接读数组）；`open/<path>` 用 DefaultRouter 正则捕获路径，含 `/` 与中文原样保留。
+>
+> `LifeIssueViewSet` / `LifeLessonViewSet` 同样不分页（个人清单，数据量小，前端一次取数按议题分组）。`?pending=1` 表示「待回看」= 已迁移出动作（`my_move` 非空）但还没回看（`outcome` 空）。

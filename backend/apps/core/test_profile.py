@@ -34,7 +34,7 @@ def test_profile_exposes_all_config_keys() -> None:
     所以凡新增配置键，同轮补一条键名断言。
     """
     data = APIClient().get(PROFILE_URL).data
-    assert {'user_id', 'privacy_mode', 'logseq_path', 'quote_pool_max_len'} <= set(data)
+    assert {'user_id', 'privacy_mode', 'logseq_path', 'quote_pool_max_len', 'motto'} <= set(data)
 
 
 @pytest.mark.django_db
@@ -80,6 +80,29 @@ def test_profile_rejects_out_of_range_quote_pool_len(bad: int) -> None:
     resp = APIClient().patch(PROFILE_URL, {'quote_pool_max_len': bad}, format='json')
     assert resp.status_code == 400
     assert 'quote_pool_max_len' in resp.data
+
+
+@pytest.mark.django_db
+def test_profile_patch_updates_motto() -> None:
+    """系统宣言（v3.68.10）：从 localStorage 升到后端，读写闭环、空串合法"""
+    c = APIClient()
+    # 未设置时下发空串（前端据此显示占位文案，而不是「取不到」）
+    assert c.get(PROFILE_URL).data['motto'] == ''
+    resp = c.patch(PROFILE_URL, {'motto': '事以密成。日拱一卒，功不唐捐'}, format='json')
+    assert resp.status_code == 200
+    assert resp.data['motto'] == '事以密成。日拱一卒，功不唐捐'
+    assert c.get(PROFILE_URL).data['motto'] == '事以密成。日拱一卒，功不唐捐'
+    # 清空（改回没设过）也合法：motto 允许空串，不是必填
+    assert c.patch(PROFILE_URL, {'motto': ''}, format='json').status_code == 200
+    assert c.get(PROFILE_URL).data['motto'] == ''
+
+
+@pytest.mark.django_db
+def test_profile_rejects_overlong_motto() -> None:
+    """宣言超过 max_length 返回 400，不静默截断（截断=用户以为存全了）"""
+    resp = APIClient().patch(PROFILE_URL, {'motto': 'a' * 201}, format='json')
+    assert resp.status_code == 400
+    assert 'motto' in resp.data
 
 
 @pytest.mark.django_db

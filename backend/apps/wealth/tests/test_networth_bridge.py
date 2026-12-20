@@ -279,6 +279,9 @@ class TestPropertyChange:
         _property(1200, D(2026, 1, 1))
         acc = _account()
         _snapshot('2026-08', D(2026, 8, 1), 10000, account=acc)
+        # 补一期更晚的快照，让 2026-08 成为「历史期」—— 历史期按盘点日定格。
+        # （最新一期按「今天」估值，见 test_latest_position_uses_today_property_value）
+        _snapshot('2026-09', D(2026, 9, 1), 10000, account=acc)
 
         pos = ratio_service.resolve_asset_position('2026-08', 1)
         # 2026-08-01 已用 7 个月 → 净值 1200 − 70 = 1130
@@ -289,13 +292,37 @@ class TestPropertyChange:
         # 物件是自用资产，变不成钱 → 不进「可用净资产」
         assert pos['available_net_worth'] == 10000.0
 
+    def test_latest_position_uses_today_property_value(self):
+        """最新一期的物件净值按**今天**重算（v3.69.5）。
+
+        2026-12-20 用户报「资产盘点里的物件资产不是实时的」：首屏取的是
+        2026-12-14 盘点日的定格值 ¥56,169.80，物件页「在用净值合计」按今天
+        已是 ¥55,903.76 —— 差的就是几天折旧。最新一期就是「现在的在用净值」，
+        必须与 `property_service.get_summary()` 的在用净值合计同一个数。
+        """
+        from apps.wealth.services import property_service
+
+        _property(1200, D(2026, 1, 1))
+        acc = _account()
+        _snapshot('2026-08', D(2026, 8, 1), 10000, account=acc)
+
+        live = float(property_service.get_summary()['in_use_net_value']['total'])
+        pos = ratio_service.resolve_asset_position(None, 1)
+        assert pos['property_net_value'] == live
+        assert pos['net_worth'] == round(10000 + live, 2)
+        # 精确命中最新期（carry_forward=False）拿到的也是同一个数 —— 两条入口不许分叉
+        assert ratio_service.resolve_asset_position('2026-08', 1)['property_net_value'] == live
+
     def test_depreciation_does_not_pollute_unexplained(self):
         _property(1200, D(2026, 1, 1))
         acc = _account()
         _snapshot('2026-08', D(2026, 8, 1), 10000, account=acc)
         _snapshot('2026-09', D(2026, 9, 1), 10000, account=acc)
+        # 再补一期让 08→09 成为历史期（两端都按各自盘点日定格 = 1130 → 1120）
+        _snapshot('2026-10', D(2026, 10, 1), 10000, account=acc)
 
-        p = _latest()
+        p = next(x for x in build_networth_bridge()['periods']
+                 if x['to_yearmon'] == '2026-09')
         # 8 月净值 1130、9 月净值 1120 → 折旧 10 元
         assert p['property_change'] == -10.0
         # 金融端没变、账本没记 → 未解释差额应为 0，而不是 -10

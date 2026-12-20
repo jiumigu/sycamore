@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import LifeSample, ObsidianConfig
+from .models import LifeIssue, LifeLesson, LifeSample, ObsidianConfig
 
 
 class LifeSampleSerializer(serializers.ModelSerializer):
@@ -45,3 +45,37 @@ class ScanResultSerializer(serializers.Serializer):
     filename = serializers.CharField()
     modified_at = serializers.CharField(required=False, default='')
     exists = serializers.BooleanField(required=False, default=True)
+
+
+class LifeIssueSerializer(serializers.ModelSerializer):
+    lesson_count = serializers.SerializerMethodField()
+    status_label = serializers.CharField(read_only=True)
+    category_label = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = LifeIssue
+        fields = [
+            'id', 'title', 'category', 'category_label',
+            'status', 'status_label', 'note', 'lesson_count',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def get_lesson_count(self, obj: LifeIssue) -> int:
+        return obj.lessons.count()
+
+
+class LifeLessonSerializer(serializers.ModelSerializer):
+    issue_title = serializers.CharField(source='issue.title', read_only=True)
+    sample_name = serializers.CharField(source='sample.name', read_only=True)
+    source_label = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = LifeLesson
+        fields = [
+            'id', 'issue', 'issue_title', 'sample', 'sample_name',
+            'person_name', 'source', 'source_label', 'quote',
+            'dilemma', 'response', 'my_move', 'outcome', 'reviewed_at',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at', 'reviewed_at']

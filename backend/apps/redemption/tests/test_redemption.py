@@ -24,14 +24,14 @@ START = dt.date(2026, 10, 1)
 END = dt.date(2029, 9, 30)
 
 
-def _bill(days_ago, amount, *, period_tag='为自己', transaction_type='支出'):
+def _bill(days_ago, amount, *, period_tag='为自己', transaction_type='支出', exclude_from_period=False):
     """一笔账单。`created_at` / `updated_at` 是 NOT NULL 且**无默认值**
     （`managed=False` 的遗留表，测试库镜像 DDL 不跑迁移）⇒ 必须显式给。"""
     day = timezone.localdate() - dt.timedelta(days=days_ago)
     stamp = timezone.make_aware(dt.datetime.combine(day, dt.time(10, 0)))
     return WealthBillList.objects.create(
         transaction_type=transaction_type, date=stamp, category='测试',
-        period_tag=period_tag, amount=amount,
+        period_tag=period_tag, exclude_from_period=exclude_from_period, amount=amount,
         year=day.year, month=day.month, day=day.day,
         created_at=stamp, updated_at=stamp,
     )
@@ -65,6 +65,14 @@ class TestPoolBalance:
         assert pool['self_expense'] == 3000.0
         assert pool['self_income'] == 500.0
         assert pool['balance'] == 102500.0
+
+    def test_exclude_from_period_bill_not_counted(self):
+        """v3.69.4：exclude_from_period=True 的「为自己」账不算进池（替代旧 period_tag='不计入'）。"""
+        _bill(1, 3000)                                      # 为自己计入
+        _bill(2, 8888, exclude_from_period=True)            # 为自己但不计入
+        pool = services.compute_pool_balance(100000, START, END, injected=0)
+        assert pool['self_expense'] == 3000.0
+        assert pool['balance'] == 97000.0
 
     def test_window_is_half_open(self):
         """区间是 `[start, end)`：终点那天的记录不算，起点那天算。

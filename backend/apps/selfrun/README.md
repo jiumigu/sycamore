@@ -1,6 +1,6 @@
 # SelfRun — 自我运转
 
-> 文档对齐 v3.64.77 ｜ 最后核对 2026-11-18
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 KPI 的「制定 → 执行 → 复盘 → 事后分析」全生命周期。
 周量「有没有在动」，月量「动出结果没有」—— **两把正交的尺子**，不互相折算。
@@ -11,7 +11,7 @@ KPI 的「制定 → 执行 → 复盘 → 事后分析」全生命周期。
 
 ## Models
 
-九张 **managed 表**：
+八张 **managed 表**（v3.68.1 删掉 `selfrun_day_cell`「今天」后从九张降到八张）：
 
 | Model | Table | 用途 |
 |-------|-------|------|
@@ -20,7 +20,7 @@ KPI 的「制定 → 执行 → 复盘 → 事后分析」全生命周期。
 | SelfRunMetric | selfrun_metric | 阶段下一条 KPI 定义（周期 / 目标线 / 底线 / 取数来源）。`metric_id` 必须稳定，被 `Period.readings` 引用 |
 | SelfRunMetricPlan | selfrun_metric_plan | **按期目标**：`single`（只这一期）/ `from`（从这一期起），同期的 `single` 压过 `from` |
 | SelfRunMetricLog | selfrun_metric_log | 配置变更留痕，**append-only**（创建也记一条） |
-| SelfRunPeriod | selfrun_period | 周期快照与结论。归档后 `readings` **冻结**，不再重算 |
+| SelfRunPeriod | selfrun_period | 周期快照与结论。归档后 `readings` **冻结**，不再重算。`sugar_record_id`（v3.68.5）记自动奖励落地的小确幸 id |
 | SelfRunCheckin | selfrun_checkin | 唯一的手工数据入口。撤销 = 补一条负值，**原记录保留** |
 | SelfRunPoolInject | selfrun_pool_inject | 账单上的「中途注入」**标记**（v3.64.26：只存 `bill_id`，金额与日期从账单读；原为自记金额的注水流水） |
 
@@ -99,10 +99,6 @@ KPI 的「制定 → 执行 → 复盘 → 事后分析」全生命周期。
 
 | 分组 | 方法 | 端点 | 用途 |
 |------|------|------|------|
-| T0 今天 | GET | /today/ | 今日四格 + 今天那一格（含候选）+ 结算提示 + 周色带 + 补记可补日（`backfill`）。**只读、不写库** |
-| | POST | /day-cells/ | 定档（一天一格）。同日重复 → 409 `already_set`；补记窗口 7 天，超了 400 `too_late`；未来 400 `future_date` |
-| | PATCH | /day-cells/&lt;pk&gt;/ | 改档（只准当天，跨天 400 `locked`）/ 结算（7 天窗口；风干格 400 `rest_not_settled`） |
-| | GET | /day-cells/week/?end= | 7 格色带 + 汇总 + 图例。`end` 是**最后一天**（含），缺省今天；未来 400 `future_end`，格式错 400 `bad_end` |
 | T1 制定 | GET/POST | /templates/ | 模板列表 / 新建 |
 | | PUT/DELETE | /templates/&lt;pk&gt;/ | 改 / 删模板 |
 | | POST | /metrics/preview/ | 取数试算（**绝不落库**） |
@@ -130,6 +126,23 @@ KPI 的「制定 → 执行 → 复盘 → 事后分析」全生命周期。
 | | POST | /periods/&lt;pk&gt;/reopen/ | 重开（必须写原因） |
 | 跨模块 | GET | /overview/ | 仪表盘小卡（只读、不写库） |
 | | GET | /runway/ | 仪表盘「跑道」卡（只读、不写库；与 KPI `redemption.runway` 同一取数函数） |
+
+### 「今天」督促台已迁出（v3.68.1）
+
+原 T0「今天」的日格模型整体移除：`selfrun_day_cell` 表在 migration `0015` 删除，
+端点 `/today/`、`/day-cells/`、`/day-cells/week/` 一并撤掉。
+「今天该做什么」改由 `goals` 的 **`GET /goals/today/`** 督促台承担（见 `apps/goals/services/today_dashboard.py`），
+它读 goals / inbox，与阶段、KPI 完全解耦，本模块不再提供「今天」入口。
+播种 / 收割 / 疏苗 / 风干这套词只保留在复盘话术里，不再对应一张表。
+
+### 归档自动奖励小确幸（v3.68.5）
+
+周/月归档结论为 **合格（`on_track`）** / **我超棒（`great`）** 时，自动写一条小确幸，并把 `SugarRecord.s_id` 存回 `Period.sugar_record_id`：
+
+- 分数只用 `SUGAR_REWARD_LEVELS` 一张表定（合格 +6 / 我超棒 +8），**前端 0 个分数数字**；奖励金额与快乐程度**同值**（小确幸现行「金额 = 分数」口径），走 sugar→reward 的唯一刻度，**不另设金额入口**。
+- 只这两种档位发奖；及格 / 活着 / 休耕 / 无记录**不发**。月归档标题前缀「本月」。
+- 🔴 **幂等 = `sugar_record_id is None`**（不用「查小确幸表里有没有这一期」——记录可能被手动删，查表会漏）：`reopen_period()` 不重置这一列 ⇒ 重开再归档**不重发、也不按新档位补差价**。
+- 到期自动归档（`auto=True`）**同样发**；写入在 `close_period()` 事务内，与归档同生共死。
 
 ### 欠归档与到期自动归档（v3.66.10）
 

@@ -134,9 +134,13 @@
       <el-table-column label="备注" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">{{ row.notes || '-' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="90" fixed="right">
+      <el-table-column label="操作" width="120" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link @click="openEdit(row)">编辑</el-button>
+          <!-- 复制 = 带着这行的字段开「新增」表单：拆分一条长记录（睡眠里拆出刷短视频）
+               时不用重填任务名/描述/备注/两个时间点，改完保存即是新记录、原记录不动。
+               保存前仍走 `confirmOverlap`，改完时间后依旧会做时段重叠检查。 -->
+          <el-button size="small" link @click="openCopy(row)">复制</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -617,8 +621,8 @@ function openCreate() {
   loadFrequentNames()
 }
 
-function openEdit(row: any) {
-  editingId.value = row.id
+/** 用一行的字段填弹窗表单（编辑与复制共用）；是「改原记录」还是「另存新记录」由 `editingId` 决定 */
+function fillFormFromRow(row: any) {
   pickedName.value = ''
   stashedName = ''
   nameError.value = ''
@@ -627,7 +631,28 @@ function openEdit(row: any) {
   editForm.start_time = isoToInput(row.start_time)
   editForm.end_time = isoToInput(row.end_time)
   editForm.notes = row.notes || ''
+}
+
+function openEdit(row: any) {
+  editingId.value = row.id
+  fillFormFromRow(row)
   editVisible.value = true
+}
+
+/**
+ * 复制：`editingId` 置 null（走「新增」，保存是 createTask、原记录不动），
+ * 但表单预填这一行的任务名/描述/起止时间/备注。
+ *
+ * 场景 = 拆分一条长记录：复制「睡眠 22:30→次日 08:00」，把任务名改成「刷短视频」、
+ * 结束时间改成 23:00，存一条新的；原记录再编辑改成 23:00 开始。两条在 23:00 衔接、不重叠。
+ * 保存前 `confirmOverlap` 照跑 —— 改完时间后依旧有「时段重叠」检查兜底。
+ */
+function openCopy(row: any) {
+  editingId.value = null
+  fillFormFromRow(row)
+  editVisible.value = true
+  // 复制是新增态（`!editingId`），会显示「最近常用」候选，得和手工新增一样拉一次
+  loadFrequentNames()
 }
 
 /**

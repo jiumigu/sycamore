@@ -218,6 +218,10 @@ class GoalDetailSerializer(serializers.ModelSerializer):
     reviews = GoalReviewSerializer(many=True, read_only=True)
     sub_goals = GoalListSerializer(many=True, read_only=True)
     parent_goal_name = serializers.CharField(source='parent_goal.title', read_only=True, default='')
+    # 与列表接口同一组进度字段（2026-12-20）：详情页/子目标弹窗都按账本口径显示，
+    # 不能只有卡片带 progress_ledger、详情还拿存储值——同屏两个数又会走岔。
+    progress_source = serializers.SerializerMethodField()
+    progress_ledger = serializers.SerializerMethodField()
 
     class Meta:
         model = Goal
@@ -225,7 +229,8 @@ class GoalDetailSerializer(serializers.ModelSerializer):
             'id', 'title', 'description', 'category', 'category_display',
             'tags', 'priority', 'priority_display', 'status', 'status_display',
             'days_remaining',
-            'progress_percentage', 'start_date', 'deadline', 'year',
+            'progress_percentage', 'progress_source', 'progress_ledger',
+            'start_date', 'deadline', 'year',
             'notes', 'reward_value', 'user_id',
             'enable_reward', 'default_reward_amount', 'goal_completion_bonus', 'total_reward_issued',
             'decision_quality', 'mental_models_used', 'inversion_check',
@@ -235,6 +240,13 @@ class GoalDetailSerializer(serializers.ModelSerializer):
             'life_dimension',
             'created_at', 'updated_at',
         ]
+
+    def get_progress_source(self, obj):
+        return 'manual'
+
+    def get_progress_ledger(self, obj):
+        from .services import GoalProgressService
+        return GoalProgressService.ledger_progress(obj)
 
     def get_category_display(self, obj):
         return obj.get_category_display()

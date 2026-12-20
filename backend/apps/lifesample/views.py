@@ -2,8 +2,10 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from .models import LifeSample, ObsidianConfig
+from .models import LifeIssue, LifeLesson, LifeSample, ObsidianConfig
 from .serializers import (
+    LifeIssueSerializer,
+    LifeLessonSerializer,
     LifeSampleSerializer,
     ObsidianConfigSerializer,
     ScanResultSerializer,
@@ -110,3 +112,46 @@ class ObsidianConfigViewSet(viewsets.GenericViewSet):
             return Response({'error': '需要文件路径'}, status=status.HTTP_400_BAD_REQUEST)
         uri = ObsidianService.get_obsidian_uri(path)
         return Response({'uri': uri})
+
+
+class LifeIssueViewSet(viewsets.ModelViewSet):
+    """人生议题 CRUD + 状态/分类筛选"""
+
+    queryset = LifeIssue.objects.all()
+    serializer_class = LifeIssueSerializer
+    pagination_class = None  # 轻量清单，不启用全局分页
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+
+        status_q = self.request.query_params.get('status', '')
+        if status_q:
+            qs = qs.filter(status=status_q)
+
+        category = self.request.query_params.get('category', '')
+        if category:
+            qs = qs.filter(category=category)
+
+        return qs
+
+
+class LifeLessonViewSet(viewsets.ModelViewSet):
+    """借鉴卡 CRUD + 按议题 / 待回看筛选"""
+
+    queryset = LifeLesson.objects.all()
+    serializer_class = LifeLessonSerializer
+    pagination_class = None  # 轻量清单，不启用全局分页
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+
+        issue = self.request.query_params.get('issue', '')
+        if issue:
+            qs = qs.filter(issue_id=issue)
+
+        pending = self.request.query_params.get('pending', '')
+        if pending in ('1', 'true', 'True'):
+            # 「待回看」= 已迁移出动作（my_move 有内容）但还没回看（outcome 为空）
+            qs = qs.filter(outcome='').exclude(my_move='')
+
+        return qs

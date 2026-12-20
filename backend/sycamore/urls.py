@@ -29,4 +29,5 @@ urlpatterns = [
     path('api/works/', include('apps.works.urls')),
     path('api/showroom/', include('apps.showroom.urls')),
     path('api/lifeinfo/', include('apps.lifeinfo.urls')),
+    path('api/vocab/', include('apps.vocab.urls')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

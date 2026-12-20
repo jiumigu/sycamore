@@ -9,6 +9,8 @@ export interface ProfileData {
   quote_pool_max_len?: number
   /** 该配置的合法区间 [下限, 上限]，**由后端下发** —— 前端不硬编码阈值，只负责显示 */
   quote_pool_len_range?: [number, number]
+  /** 系统宣言（仪表盘顶部一句话；空串 = 未设置，前端显示占位文案） */
+  motto?: string
 }
 
 export function getProfile() {

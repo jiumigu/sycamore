@@ -116,3 +116,83 @@ export interface Stats {
   status: Record<SampleStatus, number>
   relevance: Record<SampleRelevance, number>
 }
+
+// ─── 人生借鉴闭环（v3.68.11）───
+
+export type IssueCategory = '' | 'livelihood' | 'self' | 'relation' | 'interest'
+
+export type IssueStatus = 'active' | 'paused' | 'resolved'
+
+export type LessonSource = 'film' | 'book' | 'reality' | 'podcast' | 'other'
+
+export const IssueCategoryLabels: Record<Exclude<IssueCategory, ''>, string> = {
+  livelihood: '谋生',
+  self: '自我',
+  relation: '关系',
+  interest: '兴趣',
+}
+
+export const IssueStatusConfig: Record<IssueStatus, { label: string; color: string }> = {
+  active: { label: '活跃', color: '#409EFF' },
+  paused: { label: '已搁置', color: '#909399' },
+  resolved: { label: '已解决', color: '#67C23A' },
+}
+
+export const LessonSourceLabels: Record<LessonSource, string> = {
+  film: '影视',
+  book: '书',
+  reality: '现实',
+  podcast: '播客',
+  other: '其他',
+}
+
+export interface LifeIssue {
+  id: number
+  title: string
+  category: IssueCategory
+  category_label: string
+  status: IssueStatus
+  status_label: string
+  note: string
+  lesson_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface LifeLesson {
+  id: number
+  issue: number
+  issue_title: string
+  sample: number | null
+  sample_name: string | null
+  person_name: string
+  source: LessonSource
+  source_label: string
+  quote: string
+  dilemma: string
+  response: string
+  my_move: string
+  outcome: string
+  reviewed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface LifeIssueForm {
+  title: string
+  category: IssueCategory
+  status: IssueStatus
+  note: string
+}
+
+export interface LifeLessonForm {
+  issue: number
+  sample: number | null
+  person_name: string
+  source: LessonSource
+  quote: string
+  dilemma: string
+  response: string
+  my_move: string
+  outcome: string
+}

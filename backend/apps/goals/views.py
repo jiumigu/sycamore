@@ -326,6 +326,7 @@ class GoalViewSet(viewsets.ModelViewSet):
         return Response({
             'milestone': MilestoneSerializer(milestone).data,
             'goal_progress': goal.progress_percentage,
+            'progress_ledger': GoalProgressService.ledger_progress(goal),
             'goal_status': goal.status,
             'reward': reward_result,
         })
@@ -389,7 +390,10 @@ class GoalViewSet(viewsets.ModelViewSet):
         """手动重新计算进度"""
         goal = self.get_object()
         GoalProgressService.recalculate(goal)
-        return Response({'progress_percentage': goal.progress_percentage})
+        return Response({
+            'progress_percentage': goal.progress_percentage,
+            'progress_ledger': GoalProgressService.ledger_progress(goal),
+        })
 
     @action(detail=True, methods=['get'])
     def sub_goals(self, request, pk=None):
@@ -526,6 +530,7 @@ class ActionViewSet(viewsets.ModelViewSet):
             'reward': reward_result,
             'goal_id': goal.id,
             'goal_progress': goal.progress_percentage,
+            'progress_ledger': GoalProgressService.ledger_progress(goal),
         })
 
     @action(detail=True, methods=['get'])
@@ -787,6 +792,7 @@ class MilestoneViewSet(viewsets.ModelViewSet):
         return Response({
             'milestone': MilestoneSerializer(instance).data,
             'goal_progress': instance.goal.progress_percentage,
+            'progress_ledger': GoalProgressService.ledger_progress(instance.goal),
             'goal_status': instance.goal.status,
         })
 

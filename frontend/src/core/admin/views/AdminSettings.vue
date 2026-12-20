@@ -6,6 +6,35 @@
 
     <el-card class="settings-card">
       <template #header>
+        <span>系统宣言</span>
+      </template>
+
+      <el-form label-width="140px" label-position="left">
+        <el-form-item label="宣言内容">
+          <el-input
+            v-model="profile.motto"
+            placeholder="如：事以密成。日拱一卒，功不唐捐"
+            maxlength="200"
+            show-word-limit
+            clearable
+          />
+          <div class="form-hint">
+            仪表盘顶部的那句话。改这里，和仪表盘点铅笔改的是<b>同一个值</b>——
+            存后端，不再跟浏览器「访问地址」绑定，换入口也不会变回旧话。
+          </div>
+        </el-form-item>
+
+        <el-form-item>
+          <el-button type="primary" :loading="saving" @click="handleSave">
+            保存配置
+          </el-button>
+          <el-button v-if="saved" type="success" plain>已保存</el-button>
+        </el-form-item>
+      </el-form>
+    </el-card>
+
+    <el-card class="settings-card">
+      <template #header>
         <span>Logseq 集成配置</span>
       </template>
 
@@ -155,6 +184,7 @@ import type { ProfileData } from '@/core/privacy/api/privacyApi'
 const profile = reactive<ProfileData>({
   privacy_mode: false,
   logseq_path: '',
+  motto: '',
 })
 
 const obsidian = reactive({
@@ -200,6 +230,7 @@ async function handleSave() {
     await updateProfile({
       privacy_mode: profile.privacy_mode,
       logseq_path: profile.logseq_path,
+      motto: profile.motto,
     })
     saved.value = true
     ElMessage.success('配置已保存')

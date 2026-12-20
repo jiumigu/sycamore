@@ -1,12 +1,13 @@
 # LifeSample — 人生样本前端
 
-> 文档对齐 v3.64.5 ｜ 最后核对 2026-10-29
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 ## Views
 
 | 文件 | 路由 | 职责 |
 |------|------|------|
-| `Index.vue` | /lifesample | 人生样本主页（紧凑统计：5 核心统计卡 + 评级摘要，点击筛选/清除 + 搜索/类型/状态/评级/标签筛选 + 卡片墙 + 「同步」自动创建/更新索引，结果弹窗 + 「打开」样本文件夹） |
+| `Index.vue` | /lifesample | 人生样本主页（紧凑统计：5 核心统计卡 + 评级摘要，点击筛选/清除 + 搜索/类型/状态/评级/标签筛选 + 卡片墙 + 「同步」自动创建/更新索引，结果弹窗 + 「打开」样本文件夹 + 页头「🧭 借鉴」入口） |
+| `BorrowView.vue` | /lifesample/lessons | 人生借鉴（v3.68.11）：左侧「我的议题」列表（新建/编辑/删/切换状态，点选过滤），右侧借鉴卡列表（困境→应对→我的动作→回看）+ 「记一条借鉴」表单 + 「待回看」筛选 |
 
 ## Components
 
@@ -18,6 +19,20 @@
 | `RelevanceBadge.vue` | 评级徽章（高度借鉴/参考/了解，按评级着色） |
 
 ## Store
+
+`useBorrowStore`（`stores/borrow.ts`，Composition API，v3.68.11）
+
+| 状态 | 类型 | 说明 |
+|------|------|------|
+| `issues` | `LifeIssue[]` | 全部人生议题（含 lesson_count） |
+| `lessons` | `LifeLesson[]` | 全部借鉴卡（一次取数，前端按议题分组/待回看过滤） |
+| `loading` | `boolean` | 加载状态 |
+
+| 方法 | 用途 |
+|------|------|
+| `loadAll()` | 并行拉取 issues + lessons |
+| `createIssue()` / `updateIssue()` / `deleteIssue()` | 议题 CRUD（create 返回新对象便于选中） |
+| `createLesson()` / `updateLesson()` / `deleteLesson()` | 借鉴卡 CRUD |
 
 `useSampleStore`（`stores/sample.ts`，Composition API）
 
@@ -41,6 +56,8 @@
 `api/index.ts` — `sampleApi` 对象
 
 - 样本：`getList`（?search=&type=&tag=） `getDetail` `create` `update`（PATCH） `delete` `getTags` `getStats`
+- 议题：`issueApi.getList`（?status=&category=）`create` `update` `delete`
+- 借鉴卡：`lessonApi.getList`（?issue=&pending=true）`create` `update` `delete`
 - 同步：`syncFromObsidian`（POST `/samples/sync-from-obsidian/`，返回 `SyncResult`，含 `migrated` 路径迁移列表）
 - Obsidian：`getObsidianConfig` `updateObsidianConfig`（POST） `scanObsidian` `openObsidianFile`（后端返回 `obsidian://open?path=<绝对路径>`，`window.open` 打开；URI 为空则提示先配置集成）
 - `encodePath()`：路径按 `/` 分段 `encodeURIComponent` 再拼接，避免 `%2F` 被 URL 解析器预解码
@@ -48,6 +65,8 @@
 ## Types & Constants
 
 `types/index.ts` — `SampleType`、`SampleStatus`（collected/verified/reviewed）、`SampleRelevance`（high/reference/knowledge）、`SampleTypeLabels`/`SampleTypeIcons`/`StatusConfig`/`RelevanceConfig`（label/icon/color）、`LifeSample`/`LifeSampleForm`/`ObsidianConfig`/`ScanResult`（含 era/region/birth_year 等扩展字段）/`SyncResult`（含 `migrated: SyncMigration[]`）/`Stats`（含 status/relevance 分布）
+
+`types/index.ts`（借鉴闭环，v3.68.11）— `IssueCategory`（'' / livelihood / self / relation / interest）、`IssueStatus`（active/paused/resolved）、`LessonSource`（film/book/reality/podcast/other）、`IssueCategoryLabels`/`IssueStatusConfig`/`LessonSourceLabels`、`LifeIssue`/`LifeIssueForm`/`LifeLesson`/`LifeLessonForm`（`LifeLesson.sample` 与 `sample_name` 可空：影视里「突然想到的人」还没建样本）
 
 ## 相关
 

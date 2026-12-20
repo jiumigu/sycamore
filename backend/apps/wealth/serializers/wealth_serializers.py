@@ -190,16 +190,19 @@ class BillSerializer(serializers.ModelSerializer):
         model = WealthBillList
         fields = [
             'id', 'transaction_type', 'date', 'category', 'subcategory',
-            'necessity', 'period_tag', 'project', 'account', 'amount', 'merchant', 'notes', 'user_id',
+            'necessity', 'effect', 'period_tag', 'exclude_from_period',
+            'project', 'account', 'amount', 'merchant', 'notes', 'user_id',
         ]
         read_only_fields = ['id', 'user_id']
 
     def validate(self, attrs: dict) -> dict:
-        # 必要性标签仅对支出有意义：收入行一律清空兜底
+        # 必要性 / 效果标签仅对支出有意义：收入行一律清空兜底
         ttype = attrs.get('transaction_type') or getattr(self.instance, 'transaction_type', None)
         if ttype == '收入':
             attrs['necessity'] = ''
-        # ⚠️ period_tag 不照搬 necessity 的清空逻辑：收入侧同样需要标记（离职尾款 / 稿费等性质不同）
+            attrs['effect'] = ''
+        # ⚠️ period_tag / exclude_from_period 不照搬 necessity 的清空逻辑：
+        #    收入侧同样需要标记（离职尾款 / 稿费等性质不同；不计入归属期对收入也成立）。
         # 自动推导（窗口外）与人工修正在视图层/前端处理，序列化器仅透传
         return attrs
 

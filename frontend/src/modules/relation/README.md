@@ -1,6 +1,6 @@
 # Relation — 关系管理前端
 
-> 文档对齐 v3.64.5 ｜ 最后核对 2026-10-29
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 | 文件/组件 | 职责 |
 |-----------|------|
@@ -18,6 +18,6 @@
 | `components/reader/ReaderGroupCard.vue` | 读者群体卡片（含交互数和总能量） |
 | `components/reader/InteractionForm.vue` | 新增读者互动表单（含能量滑块 + 互动日期） |
 | `components/reader/ResonanceList.vue` | 认知共振点列表 |
-| `components/reader/MonthlySummaryTab.vue` | 月末盘点标签页（取关自动计算 + 编辑/删除） |
+| `components/reader/MonthlySummaryTab.vue` | **月度复盘**标签页（v3.64.93 改名）。「本月取关」自动算 = 上月总关注 + 本月新增 − 本月总关注，**缺上月记录或未填总关注 ⇒ `null` + 原因提示并拦保存**，不把上月粉丝整个算成取关。年度卡「最佳月份」由后端按新增关注评选、带年份；发文篇数 / 单篇最高阅读为新增字段。年份筛选与列表**同源**（切页签 / 保存后按上次条件重拉，不无参重拉） |
 | `stores/conflictStore.ts` | 冲突事件 Pinia 状态管理（CRUD + 统计 + 事件列表） |
 | `views/ConflictTrackerView.vue` | 冲突追踪（成长记录）主页，路由 `/relation/conflicts`；自 v3.63.8 起从「关系管理」页头进入，不占菜单项，页内保留「← 关系管理」回程（情绪等级标签/解决状态/关联人搜索/隐私脱敏/统计卡片+趋势图） |

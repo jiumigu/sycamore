@@ -141,13 +141,22 @@ export function ratingText(value: number | null | undefined): string {
   return RATING_TEXTS[value - 1] ?? '—'
 }
 
-/** 「进度」列：**只有「剧集 + 在看」才有进度**，其余一格 `—`。
+/** 「进度」列：**只有「剧集 + 在看」有「追到第几集」**，其余一格 `—`。
  *
  *  🔴 `null` 与 `0` 分开：`—/12` 是「没填」，`0/12` 是「点开了但一集没看完」。
  *  拼成字符串会把这两个变成同一个东西，所以这里必须显式判 `null`。
  *  🔴 形态是 `movie` 时即使库里还留着集数（改形态不清空）也不显示 ——
- *  这就是 `form` 参与判断的原因。 */
+ *  这就是 `form` 参与判断的原因。
+ *  🔴 看完（finished）要给个「完成」信号，别再空着：剧集有总集数 → `12/12`
+ *  （用 total 填两侧，不碰 `episodes_seen`——切「看完」时它已不随表单提交、
+ *  留在库里的可能是追剧中途的旧值）；电影或没记集数 → 「看完」。 */
 export function progressText(item: Pick<MediaItem, 'form' | 'status' | 'episodes_seen' | 'episodes_total'>): string {
+  if (item.status === 'finished') {
+    if (item.form === 'series' && item.episodes_total !== null && item.episodes_total !== undefined) {
+      return `${item.episodes_total}/${item.episodes_total}`
+    }
+    return '看完'
+  }
   if (item.form !== 'series' || item.status !== 'watching') return '—'
   const seen = item.episodes_seen === null || item.episodes_seen === undefined
     ? '—' : String(item.episodes_seen)

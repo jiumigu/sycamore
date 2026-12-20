@@ -1,6 +1,6 @@
 # Works — 作品
 
-> 文档对齐 v3.64.34 ｜ 最后核对 2026-11-07
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 > **一件从经历里长出来、以后还能再用的东西。**（可以只有自己看）
 
@@ -35,6 +35,7 @@
   🔴 改的是**取数口径**不是措辞：自我运转月度 KPI 可按作品类型自动数（`selfrun.readers.works_count` + `where.work_kind`），「画」能被填进「实物」就会**少算一件且不报错**。
   `where.work_kind` 填了不存在的类型 ⇒ `ValueError`，**绝不返回 0**（0 会被读成「这一期一件都没做」）。
 - **作品媒体是媒体真源**：展厅馆藏只引用，**不重复上传**。
+- **缩略图是派生文件、不落库**（v3.64.72）：媒体出参的 `thumb` 由 `core.media.with_thumbs()` 派生（约定同目录 `abc.jpg → abc_thumb.jpg`），`url` 仍是原图（预览用）。**没生成过就是 `None`（不是缺键）**，前端回退原图。生成走 `manage.py make_thumbs`；上传时后台尽力生成，失败不阻断上传。`thumb` 只出现在**出参**，不写回媒体的 `items` JSON。
 - 出口状态三态 `private`（只给自己）/ `ready`（准备发）/ `published`（已发）—— 「只给自己」**不是未完成**，刻意不叫 `draft`。
 - 出口去向是用户维护的短清单（`core.SystemPreset` 的 `work_channels`），`DEFAULT_WORK_CHANNELS` 只在第一次开箱时 seed。
 

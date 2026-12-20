@@ -12,7 +12,9 @@ CREATE TABLE IF NOT EXISTS `wealth_bill_list` (
   `category` varchar(50) DEFAULT NULL,
   `subcategory` varchar(50) DEFAULT NULL,
   `necessity` varchar(10) DEFAULT NULL,
-  `period_tag` varchar(10) DEFAULT NULL COMMENT '赎回归属(为自己/过渡/外部/不计入)',
+  `effect` varchar(10) DEFAULT NULL COMMENT '消费效果(旺自己/克自己)',
+  `period_tag` varchar(10) DEFAULT NULL COMMENT '赎回归属(为自己/过渡/为别人)',
+  `exclude_from_period` tinyint(1) NOT NULL DEFAULT 0 COMMENT '不计入3年归属期',
   `project` varchar(100) DEFAULT NULL,
   `account` varchar(50) DEFAULT NULL,
   `account_currency` varchar(10) DEFAULT NULL,
@@ -312,7 +314,8 @@ CREATE TABLE IF NOT EXISTS `core_user_profile` (
   `user_id` integer NOT NULL UNIQUE,
   `privacy_mode` bool NOT NULL,
   `logseq_path` varchar(500) NOT NULL,
-  `quote_pool_max_len` integer UNSIGNED NOT NULL DEFAULT 500
+  `quote_pool_max_len` integer UNSIGNED NOT NULL DEFAULT 500,
+  `motto` varchar(200) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
 
@@ -1418,6 +1421,44 @@ CREATE TABLE IF NOT EXISTS `book_reading_focus` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
 
+# 人生议题 / 借鉴卡（lifesample 0006，v3.68.11）：两张 managed 表。
+# ⚠️ 与 selfrun / works / showroom 同款问题：--reuse-db 复用的旧测试库里
+#    这两张表不存在（它们是本轮新增），`CREATE TABLE IF NOT EXISTS` 负责在
+#    旧库把它们建出来；DDL 逐字对齐 `sqlmigrate lifesample 0006`。
+#    顺序不能改：`life_lesson.issue_id` 外键指向 `life_issue`，
+#    `life_lesson.sample_id` 指向早期表 `life_sample`（Django 早已建好）。
+_CREATE_LIFE_ISSUE_SQL = """
+CREATE TABLE IF NOT EXISTS `life_issue` (
+  `id` integer AUTO_INCREMENT NOT NULL PRIMARY KEY  COMMENT '主键',
+  `title` varchar(120) NOT NULL  COMMENT '议题',
+  `category` varchar(20) NOT NULL  COMMENT '分类',
+  `status` varchar(20) NOT NULL  COMMENT '状态',
+  `note` longtext NOT NULL  COMMENT '背景补充',
+  `created_at` datetime(6) NOT NULL  COMMENT '创建时间',
+  `updated_at` datetime(6) NOT NULL  COMMENT '更新时间'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+_CREATE_LIFE_LESSON_SQL = """
+CREATE TABLE IF NOT EXISTS `life_lesson` (
+  `id` integer AUTO_INCREMENT NOT NULL PRIMARY KEY  COMMENT '主键',
+  `person_name` varchar(80) NOT NULL  COMMENT '人名',
+  `source` varchar(20) NOT NULL  COMMENT '来源',
+  `quote` varchar(200) NOT NULL  COMMENT '他的一句话原话',
+  `dilemma` longtext NOT NULL  COMMENT '他面对什么困境',
+  `response` longtext NOT NULL  COMMENT '他怎么应对',
+  `my_move` varchar(200) NOT NULL  COMMENT '我迁移成什么动作',
+  `outcome` longtext NOT NULL  COMMENT '回看：帮到我没',
+  `reviewed_at` datetime(6) NULL  COMMENT '回看时间',
+  `created_at` datetime(6) NOT NULL  COMMENT '创建时间',
+  `updated_at` datetime(6) NOT NULL  COMMENT '更新时间',
+  `issue_id` integer NOT NULL  COMMENT '议题',
+  `sample_id` integer NULL  COMMENT '人生样本',
+  CONSTRAINT `life_lesson_issue_id_5429c5bf_fk_life_issue_id` FOREIGN KEY (`issue_id`) REFERENCES `life_issue` (`id`),
+  CONSTRAINT `life_lesson_sample_id_49a113f8_fk_life_sample_id` FOREIGN KEY (`sample_id`) REFERENCES `life_sample` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
 # ⚠️ 0021 给**已存在**的 `wealth_survival_item` 加了 6 列，这是本项目第一次
 #    「给 survival 组的既有表加列」。`--reuse-db` 复用的旧测试库里那张表还是
 #    0019 的样子，而 `CREATE TABLE IF NOT EXISTS` 遇到已存在的表**什么也不做** ——
@@ -1529,6 +1570,11 @@ def _patch_core_user_profile_columns(cursor) -> None:
         cursor.execute(
             'ALTER TABLE `core_user_profile` ADD COLUMN `quote_pool_max_len` '
             'integer UNSIGNED NOT NULL DEFAULT 500',
+        )
+    if 'motto' not in existing:
+        cursor.execute(
+            'ALTER TABLE `core_user_profile` ADD COLUMN `motto` '
+            "varchar(200) NOT NULL DEFAULT ''",
         )
 
 
@@ -1888,6 +1934,35 @@ def _patch_dams_backup_columns(cursor) -> None:
             )
 
 
+def _patch_bill_columns(cursor) -> None:
+    """给**已存在**的 `wealth_bill_list` 补上 0032 的新列（幂等、不删不动）。
+
+    `--reuse-db` 复用的旧测试库里这张表还是 0031 的样子，而
+    `CREATE TABLE IF NOT EXISTS` 遇到已存在的表**什么也不做** ⇒ 新列不存在、
+    凡读 effect / exclude_from_period 的用例一片 OperationalError。
+    MySQL 没有 `ADD COLUMN IF NOT EXISTS`，所以先查 information_schema 再补。
+    列定义取自 `sqlmigrate wealth 0032` 的 ALTER 原文。
+    """
+    cursor.execute(
+        """
+        SELECT COLUMN_NAME FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wealth_bill_list'
+        """,
+    )
+    existing = {row[0] for row in cursor.fetchall()}
+    if not existing:
+        return          # 表还没建：上面那条 CREATE 已经带着新列一起建了
+    for name, definition in (
+        ('effect', 'varchar(10) NULL'),
+        ('exclude_from_period', 'tinyint(1) NOT NULL DEFAULT 0'),
+    ):
+        if name in existing:
+            continue
+        cursor.execute(
+            f'ALTER TABLE `wealth_bill_list` ADD COLUMN `{name}` {definition}',
+        )
+
+
 @pytest.fixture(scope='session')
 def django_db_setup(django_db_setup, django_db_blocker):
     """在 Django 迁移建库之后，补齐原生 SQL 表"""
@@ -1898,6 +1973,7 @@ def django_db_setup(django_db_setup, django_db_blocker):
             cursor.execute(_CREATE_CORE_USER_PROFILE_SQL)
             _patch_core_user_profile_columns(cursor)
             cursor.execute(_CREATE_BILL_TABLE_SQL)
+            _patch_bill_columns(cursor)
             cursor.execute(_CREATE_TASK_TABLE_SQL)
             cursor.execute(_CREATE_ONEDAY_TABLE_SQL)
             cursor.execute(_CREATE_STEP_TABLE_SQL)
@@ -2015,3 +2091,65 @@ def django_db_setup(django_db_setup, django_db_blocker):
             _patch_dams_action_columns(cursor)
             # dams 0008（备份跟踪）：给 dams_media / dams_resource 补两列
             _patch_dams_backup_columns(cursor)
+            # 人生议题 / 借鉴卡（lifesample 0006，v3.68.11）：本轮新增两张 managed 表。
+            # 顺序不能改 —— life_lesson 的两个外键分别指向 life_issue 与 life_sample。
+            cursor.execute(_CREATE_LIFE_ISSUE_SQL)
+            cursor.execute(_CREATE_LIFE_LESSON_SQL)
+            # 用词（v3.69.0 / v3.69.1）：2 张 managed 表。顺序不能改 ——
+            # `vocab_entry` 的 FK 指向 `toolkit_quote`（上方已建）与 `vocab_gap`；gap 在前。
+            cursor.execute(_CREATE_VOCAB_GAP_SQL)
+            cursor.execute(_CREATE_VOCAB_ENTRY_SQL)
+            # vocab 0002（v3.69.1）：旧测试库的 vocab_entry 已存在（无 reading）⇒ 补列（幂等）
+            _patch_vocab_entry_reading_column(cursor)
+
+
+# ── 用词（vocab，v3.69.0 / v3.69.1，managed 表，--no-migrations 下镜像） ──
+# ⚠️ 2026-12-15 补建：v3.69.0 首版漏了镜像，靠 --reuse-db 的旧测试库「蒙着」能跑；
+#    0002 给 vocab_entry 加 reading 列后旧库缺列 ⇒ 必须镜像 + 补列（幂等、不删不动）。
+#    DDL 与 sqlmigrate vocab 0001 / 0002 对齐。
+_CREATE_VOCAB_GAP_SQL = """
+CREATE TABLE IF NOT EXISTS `vocab_gap` (
+  `gap_id` integer NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `rough` varchar(200) NOT NULL,
+  `user_id` integer NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `updated_at` datetime(6) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+_CREATE_VOCAB_ENTRY_SQL = """
+CREATE TABLE IF NOT EXISTS `vocab_entry` (
+  `entry_id` integer NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `term` varchar(100) NOT NULL,
+  `reading` varchar(100) DEFAULT '' NOT NULL,
+  `example` longtext NOT NULL,
+  `source` varchar(200) NOT NULL,
+  `status` varchar(10) NOT NULL,
+  `ready_at` datetime(6) NULL,
+  `used_at` datetime(6) NULL,
+  `user_id` integer NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `quote_id` integer NULL,
+  `gap_id` integer NULL,
+  CONSTRAINT `vocab_entry_quote_id_f88f7f99_fk_toolkit_quote_id` FOREIGN KEY (`quote_id`) REFERENCES `toolkit_quote` (`id`),
+  CONSTRAINT `vocab_entry_gap_id_c1950f27_fk_vocab_gap_gap_id` FOREIGN KEY (`gap_id`) REFERENCES `vocab_gap` (`gap_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+
+def _patch_vocab_entry_reading_column(cursor) -> None:
+    """给已存在的 `vocab_entry` 补 0002 的 reading 列（幂等、不删不动）。"""
+    cursor.execute(
+        """
+        SELECT COLUMN_NAME FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'vocab_entry'
+        """,
+    )
+    existing = {row[0] for row in cursor.fetchall()}
+    if not existing:
+        return          # 表还没建：上面那条 CREATE 已经带着新列一起建了
+    if 'reading' not in existing:
+        cursor.execute(
+            "ALTER TABLE `vocab_entry` ADD COLUMN `reading` varchar(100) DEFAULT '' NOT NULL",
+        )

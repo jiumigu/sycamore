@@ -119,6 +119,9 @@ export const useGoalStore = defineStore('goal', () => {
       if (result.goal_progress !== undefined && goal) {
         goal.progress_percentage = result.goal_progress
       }
+      if (result.progress_ledger !== undefined && goal) {
+        goal.progress_ledger = result.progress_ledger
+      }
       return result
     } catch (error) {
       // 回滚
@@ -172,6 +175,9 @@ export const useGoalStore = defineStore('goal', () => {
       }
       if (result.goal_progress !== undefined && goal) {
         goal.progress_percentage = result.goal_progress
+      }
+      if (result.progress_ledger !== undefined && goal) {
+        goal.progress_ledger = result.progress_ledger
       }
       return result
     } catch (error) {

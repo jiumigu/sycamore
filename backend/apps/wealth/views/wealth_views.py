@@ -48,6 +48,7 @@ from ..constants import (
     WINDOW_START_AGE, WINDOW_END_AGE, WINDOW_WEEKS,
     WINDOW_START_INDEX, WINDOW_END_INDEX,
     CLASSIFY_CANDIDATE_LIMIT,
+    EFFECT_VALUES,
 )
 from ..services.calendar_init import init_week_calendar_for_user, update_lived_status
 from ..services.week_aggregator import (
@@ -1094,10 +1095,19 @@ class BillViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(Q(necessity__isnull=True) | Q(necessity=''))
             else:
                 qs = qs.filter(necessity=necessity)
+        effect = params.get('effect')
+        if effect:
+            if effect == 'unmarked':
+                qs = qs.filter(Q(effect__isnull=True) | Q(effect=''))
+            else:
+                qs = qs.filter(effect=effect)
         period_tag = params.get('period_tag')
         if period_tag:
             if period_tag == 'unmarked':
                 qs = qs.filter(Q(period_tag__isnull=True) | Q(period_tag=''))
+            elif period_tag == '不计入':
+                # 「不计入」已拆成独立开关（v3.69.4）：筛它 = 筛 exclude_from_period=True
+                qs = qs.filter(exclude_from_period=True)
             else:
                 qs = qs.filter(period_tag=period_tag)
         return qs
@@ -1142,6 +1152,23 @@ class BillViewSet(viewsets.ModelViewSet):
         ).update(necessity=necessity)
         return Response({'updated': updated})
 
+    @action(detail=False, methods=['post'], url_path='batch-effect')
+    def batch_effect(self, request):
+        """批量标记消费效果：POST {ids:[...], effect:'旺自己'|'克自己'}（仅支出行生效）"""
+        ids = request.data.get('ids') or []
+        effect = (request.data.get('effect') or '').strip()
+        if not isinstance(ids, list) or not ids:
+            return Response({'error': 'ids 必填（数组）'}, status=status.HTTP_400_BAD_REQUEST)
+        if effect not in EFFECT_VALUES:
+            return Response(
+                {'error': 'effect 仅支持 ' + '/'.join(EFFECT_VALUES)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        updated = WealthBillList.objects.filter(
+            user_id=1, id__in=ids, transaction_type='支出',
+        ).update(effect=effect)
+        return Response({'updated': updated})
+
     @action(detail=False, methods=['get'], url_path='necessity_stats')
     def necessity_stats(self, request):
         """必要性小结：支出按 必要/可选/冲动/未标记 分组的笔数与金额（可叠加日期/分类筛选）"""
@@ -1177,9 +1204,40 @@ class BillViewSet(viewsets.ModelViewSet):
             'grand_total': round(sum(v['total'] for v in bucket.values()), 2),
         })
 
+    @action(detail=False, methods=['get'], url_path='effect_stats')
+    def effect_stats(self, request):
+        """消费效果小结：支出按 旺自己/克自己/未标记 分组的笔数与金额（可叠加日期/分类筛选）"""
+        params = self.request.query_params
+        qs = WealthBillList.objects.filter(user_id=1, transaction_type='支出')
+        date_from = params.get('date_from')
+        if date_from:
+            qs = qs.filter(date__gte=datetime.combine(datetime.strptime(date_from, '%Y-%m-%d').date(), datetime.min.time()))
+        date_to = params.get('date_to')
+        if date_to:
+            qs = qs.filter(date__lte=datetime.combine(datetime.strptime(date_to, '%Y-%m-%d').date(), datetime.max.time()))
+        category = params.get('category')
+        if category:
+            qs = qs.filter(category=category)
+
+        rows = qs.values('effect').annotate(cnt=Count('id'), total=Sum('amount'))
+        bucket = {n: {'count': 0, 'total': 0.0} for n in (*EFFECT_VALUES, 'unmarked')}
+        for r in rows:
+            n = r['effect'] or ''
+            key = n if n in bucket else 'unmarked'
+            bucket[key]['count'] = r['cnt']
+            bucket[key]['total'] = round(float(r['total'] or 0), 2)
+        return Response({
+            'summary': [
+                {'effect': k, 'count': v['count'], 'total': v['total']}
+                for k, v in bucket.items()
+            ],
+            'grand_count': sum(v['count'] for v in bucket.values()),
+            'grand_total': round(sum(v['total'] for v in bucket.values()), 2),
+        })
+
     @action(detail=False, methods=['post'], url_path='batch-period-tag')
     def batch_period_tag(self, request):
-        """批量标记赎回归属：POST {ids:[...], period_tag:'为自己'|'过渡'|'为别人'|'不计入'}（收入/支出均生效）"""
+        """批量标记赎回归属：POST {ids:[...], period_tag:'为自己'|'过渡'|'为别人'}（收入/支出均生效）"""
         ids = request.data.get('ids') or []
         period_tag = (request.data.get('period_tag') or '').strip()
         if not isinstance(ids, list) or not ids:
@@ -1193,6 +1251,20 @@ class BillViewSet(viewsets.ModelViewSet):
         updated = WealthBillList.objects.filter(
             user_id=1, id__in=ids,
         ).update(period_tag=period_tag)
+        return Response({'updated': updated})
+
+    @action(detail=False, methods=['post'], url_path='batch-exclude')
+    def batch_exclude(self, request):
+        """批量设置「不计入归属期」开关：POST {ids:[...], exclude:true|false}（收入/支出均生效）"""
+        ids = request.data.get('ids') or []
+        exclude = request.data.get('exclude')
+        if not isinstance(ids, list) or not ids:
+            return Response({'error': 'ids 必填（数组）'}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(exclude, bool):
+            return Response({'error': 'exclude 必填（布尔）'}, status=status.HTTP_400_BAD_REQUEST)
+        updated = WealthBillList.objects.filter(
+            user_id=1, id__in=ids,
+        ).update(exclude_from_period=exclude)
         return Response({'updated': updated})
 
     @action(detail=False, methods=['get'], url_path='period_tag_stats')
@@ -1211,15 +1283,21 @@ class BillViewSet(viewsets.ModelViewSet):
             qs = qs.filter(category=category)
 
         rows = (
-            qs.values('period_tag')
+            qs.values('period_tag', 'exclude_from_period')
             .annotate(cnt=Count('id'), total=Sum('amount'))
         )
-        bucket = {n: {'count': 0, 'total': 0.0} for n in (*PERIOD_TAG_CHOICES, 'unmarked')}
+        # 「不计入」已拆成独立开关（v3.69.4）：四桶展示不变，但「不计入」桶由
+        # exclude_from_period 派生，而不是 period_tag 的一个值。
+        bucket = {n: {'count': 0, 'total': 0.0} for n in (*PERIOD_TAG_CHOICES, '不计入', 'unmarked')}
         for r in rows:
-            n = r['period_tag'] or ''
-            key = n if n in bucket else 'unmarked'
-            bucket[key]['count'] = r['cnt']
-            bucket[key]['total'] = round(float(r['total'] or 0), 2)
+            if r['exclude_from_period']:
+                key = '不计入'
+            else:
+                n = r['period_tag'] or ''
+                key = n if n in bucket else 'unmarked'
+            # 分组键是多列 ⇒ 同一桶可能由多行累加，必须 +=（不能像单列分组那样 = 赋值）
+            bucket[key]['count'] += r['cnt']
+            bucket[key]['total'] += round(float(r['total'] or 0), 2)
         return Response({
             'summary': [
                 {'period_tag': k, 'count': v['count'], 'total': v['total']}

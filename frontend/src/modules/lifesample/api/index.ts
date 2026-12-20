@@ -1,5 +1,9 @@
 import request from '@/shared/utils/request'
 import type {
+  LifeIssue,
+  LifeIssueForm,
+  LifeLesson,
+  LifeLessonForm,
   LifeSample,
   LifeSampleForm,
   ObsidianConfig,
@@ -63,5 +67,41 @@ export const sampleApi = {
 
   openObsidianFile(path: string) {
     return request.get<{ uri: string }>(`/lifesample/obsidian/open/${encodePath(path)}/`)
+  },
+}
+
+export const issueApi = {
+  getList(params?: { status?: string; category?: string }) {
+    return request.get<LifeIssue[]>('/lifesample/issues/', { params })
+  },
+
+  create(data: Partial<LifeIssueForm>) {
+    return request.post<LifeIssue>('/lifesample/issues/', data)
+  },
+
+  update(id: number, data: Partial<LifeIssueForm>) {
+    return request.patch<LifeIssue>(`/lifesample/issues/${id}/`, data)
+  },
+
+  delete(id: number) {
+    return request.delete(`/lifesample/issues/${id}/`)
+  },
+}
+
+export const lessonApi = {
+  getList(params?: { issue?: number; pending?: boolean }) {
+    return request.get<LifeLesson[]>('/lifesample/lessons/', { params })
+  },
+
+  create(data: Partial<LifeLessonForm>) {
+    return request.post<LifeLesson>('/lifesample/lessons/', data)
+  },
+
+  update(id: number, data: Partial<LifeLessonForm>) {
+    return request.patch<LifeLesson>(`/lifesample/lessons/${id}/`, data)
+  },
+
+  delete(id: number) {
+    return request.delete(`/lifesample/lessons/${id}/`)
   },
 }

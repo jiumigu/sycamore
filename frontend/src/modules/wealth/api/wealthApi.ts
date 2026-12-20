@@ -299,6 +299,21 @@ export function getPeriodTagStats(params?: Record<string, unknown>) {
   return request({ url: '/wealth/bills/period_tag_stats/', method: 'get', params })
 }
 
+/** 批量标记消费效果（仅支出行生效） */
+export function batchSetEffect(ids: number[], effect: string) {
+  return request({ url: '/wealth/bills/batch-effect/', method: 'post', data: { ids, effect } })
+}
+
+/** 消费效果小结（旺自己/克自己/未标记 笔数与金额，仅支出） */
+export function getEffectStats(params?: Record<string, unknown>) {
+  return request({ url: '/wealth/bills/effect_stats/', method: 'get', params })
+}
+
+/** 批量设置「不计入归属期」开关（收入/支出均生效） */
+export function batchSetExclude(ids: number[], exclude: boolean) {
+  return request({ url: '/wealth/bills/batch-exclude/', method: 'post', data: { ids, exclude } })
+}
+
 export function getBillContrib() {
   return request({ url: '/wealth/bills/contrib/', method: 'get' })
 }

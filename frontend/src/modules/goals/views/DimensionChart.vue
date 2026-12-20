@@ -19,7 +19,7 @@
           <h4 class="dim-heading">{{ dim.label }}（{{ dim.count }}）</h4>
           <div v-for="goal in dim.goals" :key="goal.id" class="goal-mini">
             <span class="goal-title">{{ goal.title }}</span>
-            <el-progress :percentage="goal.progress_percentage || 0" :stroke-width="4" />
+            <el-progress :percentage="progressOf(goal)" :stroke-width="4" />
           </div>
         </div>
         <el-empty v-if="!loading && allZero" description="还没有设置人生维度的目标" :image-size="80" />
@@ -51,11 +51,15 @@ const radarRef = ref<HTMLDivElement>()
 const loading = ref(true)
 let chartInstance: echarts.ECharts | null = null
 
+function progressOf(g: Goal): number {
+  return g.progress_ledger ?? g.progress_percentage ?? 0
+}
+
 const dimensionData = computed(() =>
   DIMENSIONS.map(d => {
     const matched = goals.value.filter(g => g.life_dimension === d.key)
     const totalProgress = matched.length > 0
-      ? Math.round(matched.reduce((s, g) => s + (g.progress_percentage || 0), 0) / matched.length)
+      ? Math.round(matched.reduce((s, g) => s + progressOf(g), 0) / matched.length)
       : 0
     return { ...d, count: matched.length, goals: matched, totalProgress }
   })

@@ -1,6 +1,6 @@
 # Relation — 关系管理
 
-> 文档对齐 v3.64.5 ｜ 最后核对 2026-10-29
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 ## Models
 | Model | Table | 用途 |
@@ -10,11 +10,19 @@
 | ReaderGroup | relation_reader_group | 读者群体 |
 | ReaderInteraction | relation_reader_interaction | 读者互动记录（含 6 种互动类型 + 能量分 + 互动日期） |
 | ConflictEvent | relation_conflict_event | 冲突事件（情绪等级 1-5、解决状态、关联人、备注、事件时间） |
-| ReaderMonthlySummary | relation_reader_monthly_summary | 读者月末复盘（总关注数、新增关注、取关、发文篇数、最佳文章与其阅读数、年度月份唯一约束） |
+| ReaderMonthlySummary | relation_reader_monthly_summary | 读者**月度复盘**（总关注数、新增关注、取关、`published_count` 发文篇数、`top_article` + `top_article_views`、年度月份唯一约束） |
 
 ## Services
 - `services/quality_service.py`：自动质量诊断（近20次互动平均能量分 → nourishing/neutral/draining/toxic）
 - `services/stats_service.py`：5统计方法（overview/quality_distribution/energy_trend/interaction_frequency/due_reminders）
+
+## 月度复盘口径（v3.64.93）
+
+「月末盘点」已统一改叫「月度复盘」。年度统计（`/reader-monthly-summaries/stats/`）三条口径：
+
+- 🔴 **「最佳月份」按当月 `new_followers` 选，不按互动**：互动字段历史 20 期全为 0，按它会稳定选出一个「互动 0 次」的月份。出参 `best_month` 带 `year`，避免跨年时把老月份读成今年。
+- 新增 `total_published`（全年发文篇数）与 `max_article_views`（单篇最高阅读）；单条 `top_article_views` 允许 `null`（没填就是没填，不当 0）。
+- 「本月取关」= 上月总关注 + 本月新增 − 本月总关注，由前端算，**缺上月记录或未填总关注 ⇒ 显示原因并拦住保存**（不把上月粉丝整个算成取关）；「截至本月总关注」**不预填 0**。
 
 ## Signals
 Interaction post_save/post_delete → 触发质量更新

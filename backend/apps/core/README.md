@@ -1,6 +1,6 @@
 # Core — 系统基础设施
 
-> 文档对齐 v3.64.5 ｜ 最后核对 2026-10-29
+> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 ## 职责
 Django 项目通用基础设施，不归属任何业务模块。
@@ -163,6 +163,21 @@ cd backend && ../.venv/bin/python manage.py audit_comments --verbose  # 列全�
 > 两者的关系不是「替代」而是「分工」：`sync_field_comments` 是**写**（已退役），
 > `audit_comments` 是**读**（新补的体检口子）。体检这件事以前没有工具，
 > 所以「`hobby_dance_list` 表注释空着」才一直没人发现。
+
+## 全局搜索（v3.68.0）
+
+`GET /api/core/search/?q=` → `GlobalSearchView`：跨 5 个模块检索并**按模块分组**返回（`groups[].module_name` + `items[]`）。查询词不足 2 字符直接返回空。
+
+| 模块 | 检索字段 |
+|---|---|
+| 📖 摘录馆 | `content` / `short_title` / `tags` / `author` |
+| 📝 日记流 | `title` / `remark` |
+| 🍰 小确幸 | `title` / `joy_type` |
+| 💎 好东西 | `name` / `why_good` / `avoid_reason` / `tags` |
+| 🗂 生活资料（v3.68.0） | `title` / `value` / `tags` / `note` |
+
+- 每个模块各自 `try/except`：一个模块报错只记 warning、不拖垮整次搜索。
+- 🔴 生活资料那条**只发 `title`、不发 `value`**（`content` 固定空串）：搜索是「找是哪一条」，不是「在这抄号码」。脱敏规则只有前端 `privacy.ts` 一份，后端不新造 Python 掩码（必漂移）；前端对 `title` 走 `maskText()`。
 
 ## Pagination
 

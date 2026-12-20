@@ -188,8 +188,28 @@ def _position_accounts(rows: list[tuple[float, object]]) -> dict[str, float]:
     return out
 
 
-def _snapshot_position(snap: WealthAssetSnapshot) -> dict:
-    """新体系：明细行 → roll-up（**复用 asset_service.rollup_items**，不另算一份）。"""
+def _ym_key(yearmon) -> int:
+    """期别 → 整数年月键（`2026-12` → `202612`）。
+
+    🔴 唯一换算口：`resolve_asset_series` 的键、`resolve_asset_position` 的查键、
+    两个 `_*_position` 产出的 `ym_key` 必须出自同一把尺子 —— 否则
+    「最新一期」判定按一个键、series 去重落在另一个键上，会静默对不上。
+    """
+    return int(cf_svc.norm_yearmon(yearmon).replace('-', '')[:6] or 0)
+
+
+def _snapshot_position(snap: WealthAssetSnapshot,
+                       property_as_of: date | None = None) -> dict:
+    """新体系：明细行 → roll-up（**复用 asset_service.rollup_items**，不另算一份）。
+
+    property_as_of: 物件净值的估值日 —— 由 `resolve_asset_series` 给定：
+        · 历史期 = 该期盘点日（`snapshot_date`，定格语义）；
+        · **最新一期 = 今天**（2026-12-20 用户报「资产盘点里的物件资产不是实时的」：
+          物件每天都在折旧，最新一期就是「现在的在用净值」，必须等于物件页的
+          在用净值合计；盘点日定格只对历史期成立）。
+        未给（None）时回落 `snapshot_date`；它也为空时 `in_use_net_value_as_of`
+        自己按今天算（既有行为，不在这里另写一份「今天」）。
+    """
     rows = [
         (item.amount, item.account)
         for item in WealthAssetSnapshotItem.objects
@@ -199,16 +219,17 @@ def _snapshot_position(snap: WealthAssetSnapshot) -> dict:
     roll = rollup_items(rows, snap.borrow)
     # 物件净值接入净资产（v3.64.91）：物件是「自用资产」，加进 self_use_total，
     # 从而进 total_assets / net_worth；但**不进** available_net_worth（自用变不成钱）。
-    # 口径复用 property_calc（单一真源），按本快照的 snapshot_date 重算（定格语义）；
-    # snapshot_date 缺失时按今天算。
-    property_net = in_use_net_value_as_of(snap.snapshot_date)
+    # 口径复用 property_calc（单一真源），估值日见 property_as_of 的说明。
+    property_net = in_use_net_value_as_of(
+        property_as_of if property_as_of is not None else snap.snapshot_date
+    )
     self_use_total = _round(roll['self_use_total'] + (property_net or 0.0))
     total_assets = _round(roll['financial_assets'] + self_use_total)
     return {
         'available': True,
         'source': RATIO_SOURCE_SNAPSHOT,
         'id': snap.id,
-        'ym_key': int(str(snap.yearmon).replace('-', '')[:6] or 0),
+        'ym_key': _ym_key(snap.yearmon),
         'yearmon': snap.yearmon,
         'snapshot_date': snap.snapshot_date,
         'remarks': snap.remarks or '',
@@ -238,8 +259,11 @@ def _snapshot_position(snap: WealthAssetSnapshot) -> dict:
     }
 
 
-def _legacy_position(cf) -> dict:
-    """旧表：一行 8 列 → 与 cashflow_service 完全相同的口径（勿另立一套）。"""
+def _legacy_position(cf, property_as_of: date | None = None) -> dict:
+    """旧表：一行 8 列 → 与 cashflow_service 完全相同的口径（勿另立一套）。
+
+    property_as_of 同 `_snapshot_position`：历史期 = 盘点日、最新一期 = 今天。
+    """
     liquid = cf_svc.sum_liquid_accounts(cf)
     provident_fund = float(cf.accumulationfund or 0)
     borrow = float(cf.borrow or 0)
@@ -247,15 +271,17 @@ def _legacy_position(cf) -> dict:
     financial_assets = liquid + provident_fund
     total_assets = financial_assets + lend
     # 物件净值接入净资产（v3.64.91）：物件是自用资产，加进 self_use_total 与 total_assets，
-    # 不进 available_net_worth（自用变不成钱）。口径复用 property_calc，按 btime 重算。
-    property_net = in_use_net_value_as_of(cf.btime)
+    # 不进 available_net_worth（自用变不成钱）。口径复用 property_calc，估值日见 property_as_of。
+    property_net = in_use_net_value_as_of(
+        property_as_of if property_as_of is not None else cf.btime
+    )
     self_use_total = _round(property_net or 0.0)
     total_assets = _round(total_assets + self_use_total)
     return {
         'available': True,
         'source': RATIO_SOURCE_LEGACY,
         'id': cf.baid,
-        'ym_key': int(cf_svc.norm_yearmon(cf.yearmon).replace('-', '') or 0),
+        'ym_key': _ym_key(cf.yearmon),
         'yearmon': cf_svc.norm_yearmon(cf.yearmon),
         'snapshot_date': cf.btime,
         'remarks': cf.remarks or '',
@@ -283,17 +309,36 @@ def _legacy_position(cf) -> dict:
 
 
 def resolve_asset_series(user_id: int = 1) -> dict[int, dict]:
-    """{ym_key: 资产位置} —— 来源整条一致（见模块 docstring 的取舍说明）。"""
+    """{ym_key: 资产位置} —— 来源整条一致（见模块 docstring 的取舍说明）。
+
+    🔴 物件净值的估值日（v3.69.5，2026-12-20 用户报「资产盘点里的物件资产不是实时的」）:
+        · **最新一期（键最大者）= 今天** —— 它就是「现在持有这些物件的净值」，
+          与物件页的「在用净值合计」同源同日本（都走 `get_summary(today)`）；
+        · 其余历史期 = 各自的盘点日（`snapshot_date` / 旧表 `btime`，定格语义）。
+      改在这里（而不是某个接口里）是因为总览 / 比率 / 趋势 / 归因 / 快照列表
+      全都吃这一份序列 —— 只改一处会让同屏两个「净资产」差一截。
+    """
     source = resolve_asset_source(user_id)
     series: dict[int, dict] = {}
+    today = date.today()
     if source == RATIO_SOURCE_SNAPSHOT:
-        for snap in WealthAssetSnapshot.objects.filter(user_id=user_id).order_by('yearmon'):
-            pos = _snapshot_position(snap)
+        snaps = list(WealthAssetSnapshot.objects.filter(user_id=user_id).order_by('yearmon'))
+        latest_key = max((_ym_key(s.yearmon) for s in snaps), default=None)
+        for snap in snaps:
+            live = _ym_key(snap.yearmon) == latest_key
+            pos = _snapshot_position(
+                snap, property_as_of=today if live else snap.snapshot_date,
+            )
             if pos['ym_key']:
                 series[pos['ym_key']] = pos
     elif source == RATIO_SOURCE_LEGACY:
-        for cf in cf_svc.get_snapshot_series():
-            pos = _legacy_position(cf)
+        cfs = cf_svc.get_snapshot_series()
+        latest_key = max((_ym_key(cf.yearmon) for cf in cfs), default=None)
+        for cf in cfs:
+            live = _ym_key(cf.yearmon) == latest_key
+            pos = _legacy_position(
+                cf, property_as_of=today if live else cf.btime,
+            )
             if pos['ym_key']:
                 series[pos['ym_key']] = pos
     return series
@@ -332,7 +377,7 @@ def resolve_asset_position(yearmon: str | None = None, user_id: int = 1,
         pos['carried'] = False
         return pos
 
-    key = int(cf_svc.norm_yearmon(yearmon).replace('-', '')[:6] or 0)
+    key = _ym_key(yearmon)
     if carry_forward:
         candidates = sorted(k for k in series if k <= key)
         if not candidates:

@@ -35,7 +35,7 @@
             :value="y"
           />
         </el-select>
-        <el-button :icon="Refresh" size="small" @click="store.fetchAll" />
+        <el-button :icon="Refresh" size="small" @click="store.fetchAll()" />
         <!--
           年度明细入口（原来在「月度明细」表头里，那张表删掉后搬到这里）。
           ⚠️ 它是**另一件事**：逐年的覆盖率对照，回答「哪一年开始松了」。

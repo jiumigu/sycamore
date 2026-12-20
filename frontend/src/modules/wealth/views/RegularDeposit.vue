@@ -32,7 +32,7 @@
       <template #header>
         <div class="card-header">
           <span>📋 定期存款列表</span>
-          <el-button size="small" :loading="store.loading" @click="store.fetchAll">刷新</el-button>
+          <el-button size="small" :loading="store.loading" @click="store.fetchAll()">刷新</el-button>
         </div>
       </template>
       <el-table :data="store.list" v-loading="store.loading" stripe size="small" style="width: 100%">

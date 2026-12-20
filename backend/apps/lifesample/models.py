@@ -136,3 +136,114 @@ class ObsidianConfig(models.Model):
         """获取配置单例"""
         config, _ = cls.objects.get_or_create(id=1)
         return config
+
+
+class LifeIssue(models.Model):
+    """人生议题：借鉴闭环的锚点。
+
+    回答「我此刻在纠结 / 想不清楚 / 容易放弃什么」。分类只作筛选用，
+    不参与主结构（借鉴的对象不是成功路径，是「困境中的应对」）。
+    """
+
+    CATEGORY_CHOICES = [
+        ('livelihood', '谋生'),
+        ('self', '自我'),
+        ('relation', '关系'),
+        ('interest', '兴趣'),
+    ]
+
+    STATUS_CHOICES = [
+        ('active', '活跃'),
+        ('paused', '已搁置'),
+        ('resolved', '已解决'),
+    ]
+
+    title = models.CharField('议题', max_length=120)
+    category = models.CharField('分类', max_length=20, choices=CATEGORY_CHOICES, blank=True, default='')
+    status = models.CharField('状态', max_length=20, choices=STATUS_CHOICES, default='active')
+    note = models.TextField('背景补充', blank=True)
+
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        db_table = 'life_issue'
+        db_table_comment = '人生议题：借鉴闭环的锚点（我在纠结/想不清楚/容易放弃什么）'
+        verbose_name = '人生议题'
+        verbose_name_plural = '人生议题'
+        ordering = ['-updated_at']
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def status_label(self) -> str:
+        return dict(self.STATUS_CHOICES).get(self.status, self.status)
+
+    @property
+    def category_label(self) -> str:
+        return dict(self.CATEGORY_CHOICES).get(self.category, '')
+
+
+class LifeLesson(models.Model):
+    """借鉴卡：一条「他面对什么困境 → 怎么应对 → 我迁移成什么动作」的记录。
+
+    挂在「人生议题」下（锚点，必填）。`sample` 可空：影视 / 现实里
+    「突然想到值得学的人」往往还没建样本，先记 `person_name`，以后再补。
+    """
+
+    SOURCE_CHOICES = [
+        ('film', '影视'),
+        ('book', '书'),
+        ('reality', '现实'),
+        ('podcast', '播客'),
+        ('other', '其他'),
+    ]
+
+    issue = models.ForeignKey(
+        LifeIssue,
+        on_delete=models.CASCADE,
+        related_name='lessons',
+        verbose_name='议题',
+    )
+    sample = models.ForeignKey(
+        LifeSample,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='lessons',
+        verbose_name='人生样本',
+    )
+    person_name = models.CharField('人名', max_length=80)
+    source = models.CharField('来源', max_length=20, choices=SOURCE_CHOICES, default='other')
+    quote = models.CharField('他的一句话原话', max_length=200, blank=True)
+    dilemma = models.TextField('他面对什么困境')
+    response = models.TextField('他怎么应对', blank=True)
+    my_move = models.CharField('我迁移成什么动作', max_length=200, blank=True)
+    outcome = models.TextField('回看：帮到我没', blank=True)
+    reviewed_at = models.DateTimeField('回看时间', null=True, blank=True)
+
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        db_table = 'life_lesson'
+        db_table_comment = '借鉴卡：人生议题下的一条借鉴（困境→应对→我的动作→回看）'
+        verbose_name = '借鉴卡'
+        verbose_name_plural = '借鉴卡'
+        ordering = ['-created_at']
+
+    def __str__(self) -> str:
+        return f'{self.person_name} · {self.get_source_display()}'
+
+    @property
+    def source_label(self) -> str:
+        return dict(self.SOURCE_CHOICES).get(self.source, self.source)
+
+    def save(self, *args, **kwargs):
+        # 回看时间戳：有 outcome 时补、清空 outcome 时清（口径一致）
+        if self.outcome and not self.reviewed_at:
+            self.reviewed_at = timezone.now()
+        elif not self.outcome and self.reviewed_at:
+            self.reviewed_at = None
+        super().save(*args, **kwargs)

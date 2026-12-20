@@ -207,9 +207,16 @@ class WealthBillList(models.Model):
     category = models.CharField(max_length=50, blank=True, null=True, verbose_name='分类')
     subcategory = models.CharField(max_length=50, blank=True, null=True, verbose_name='子分类')
     necessity = models.CharField(max_length=10, blank=True, null=True, verbose_name='消费必要性(必要/可选/冲动)')
+    effect = models.CharField(
+        max_length=10, blank=True, null=True,
+        verbose_name='消费效果(旺自己/克自己)',
+    )
     period_tag = models.CharField(
         max_length=10, blank=True, null=True,
-        verbose_name='赎回归属(为自己/过渡/为别人/不计入)',
+        verbose_name='赎回归属(为自己/过渡/为别人)',
+    )
+    exclude_from_period = models.BooleanField(
+        default=False, verbose_name='不计入3年归属期',
     )
     project = models.CharField(max_length=100, blank=True, null=True, verbose_name='项目')
     account = models.CharField(max_length=50, blank=True, null=True, verbose_name='账户')

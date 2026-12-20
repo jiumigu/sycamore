@@ -11,7 +11,7 @@
         <el-button size="small" @click="$router.push('/health/dashboard')">
           <el-icon><ArrowLeft /></el-icon> 健康管理
         </el-button>
-        <el-button size="small" @click="store.fetchData">刷新</el-button>
+        <el-button size="small" @click="store.fetchData()">刷新</el-button>
         <el-button type="primary" size="small" @click="openForm()">+ 新增记录</el-button>
       </div>
     </div>

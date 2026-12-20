@@ -160,9 +160,9 @@
       <div v-for="sub in subGoalsList" :key="sub.id" class="sub-goal-item">
         <div class="sub-goal-info">
           <span class="sub-goal-title">{{ sub.title }}</span>
-          <span class="sub-goal-progress">{{ sub.progress_percentage }}%</span>
+          <span class="sub-goal-progress">{{ progressOf(sub) }}%</span>
         </div>
-        <el-progress :percentage="sub.progress_percentage" :stroke-width="6" />
+        <el-progress :percentage="progressOf(sub)" :stroke-width="6" />
         <div class="sub-goal-meta">
           <span>{{ sub.category_display || sub.category }}</span>
           <span v-if="sub.deadline">截止：{{ sub.deadline.slice(0, 10) }}</span>
@@ -178,7 +178,7 @@
   <!-- 里程碑详情弹窗 -->
   <el-dialog v-model="showMilestoneDialog" :title="milestoneGoal?.title" width="680px">
     <div class="goal-summary">
-      <span>进度：{{ milestoneGoal?.progress_percentage }}%</span>
+      <span>进度：{{ milestoneGoal ? progressOf(milestoneGoal) : 0 }}%</span>
       <span>里程碑：{{ milestoneCompletedCount }}/{{ milestoneTotalCount }}</span>
       <span>状态：{{ milestoneGoal?.status_display || milestoneGoal?.status }}</span>
       <span v-if="milestoneGoal?.sub_goals_count && milestoneGoal.sub_goals_count > 0" class="clickable" @click="openSubGoals(milestoneGoal!)">
@@ -409,6 +409,11 @@ import type { KeepState } from '@/modules/works/types/workTypes'
 
 const goalStore = useGoalStore()
 const boardStore = useGoalBoardStore()
+
+/** 进度优先取账本口径（与卡片一致），无账本才退回存储值。 */
+function progressOf(g: Pick<Goal, 'progress_ledger' | 'progress_percentage'>): number {
+  return g.progress_ledger ?? g.progress_percentage ?? 0
+}
 const router = useRouter()
 
 const searchKeyword = ref('')

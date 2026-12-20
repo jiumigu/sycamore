@@ -52,7 +52,7 @@
                   transform="rotate(-90, 20, 20)"
                 />
                 <text x="20" y="20" text-anchor="middle" dominant-baseline="central" font-size="9" font-weight="bold" :fill="progressColor">
-                  {{ goal.progress_percentage }}%
+                  {{ displayProgress }}%
                 </text>
               </svg>
             </div>
@@ -96,16 +96,14 @@
           <el-tag v-if="goal.tags.length > 3" size="small" type="info">+{{ goal.tags.length - 3 }}</el-tag>
         </div>
 
-        <el-progress :percentage="goal.progress_percentage" :stroke-width="4" class="goal-progress-bar" />
+        <el-progress :percentage="displayProgress" :stroke-width="4" class="goal-progress-bar" />
 
-        <!-- 🔴 进度有两个数：手填的、账本算的。两个数并存时人一定相信更乐观的那个，
-             所以把来源与对照值一起摆出来（§114.3）。 -->
-        <div class="progress-source">
-          <span class="ps-tag">手填</span>
-          <span class="ps-ledger" :class="{ 'ps-gap': ledgerGap }">
-            账本 {{ goal.progress_ledger === null || goal.progress_ledger === undefined ? '—' : `${goal.progress_ledger}%` }}
-            <template v-if="ledgerGap">（差 {{ ledgerGap }} 个点）</template>
-          </span>
+        <!-- 进度统一用「账本口径」（里程碑完成率 / 子目标平均，可复算）。
+             存储的 progress_percentage 只是缓存，之前和账本各显示一份，
+             同一个卡片上出现 85% / 账本 100% 两个数（2026-12-20 修复）。
+             没有里程碑也没有子目标时没有账本，退回到存储值并说明。 -->
+        <div v-if="hasNoLedger" class="progress-source">
+          <span class="ps-tag">未设里程碑</span>
         </div>
       </div>
 
@@ -191,8 +189,17 @@ const expanded = ref(false)
 const priorityTag = computed(() => PRIORITY_OPTIONS.find(p => p.value === props.goal.priority) || PRIORITY_OPTIONS[2])
 const statusTag = computed(() => STATUS_OPTIONS.find(s => s.value === props.goal.status) || STATUS_OPTIONS[0])
 
+/** 卡片上唯一的进度数字：有账本用账本，无账本（没里程碑也没子目标）才退回存储值。 */
+const displayProgress = computed(() => {
+  const ledger = props.goal.progress_ledger
+  if (ledger === null || ledger === undefined) return props.goal.progress_percentage ?? 0
+  return ledger
+})
+
+const hasNoLedger = computed(() => props.goal.progress_ledger === null || props.goal.progress_ledger === undefined)
+
 const progressColor = computed(() => {
-  const p = props.goal.progress_percentage
+  const p = displayProgress.value
   if (p >= 100) return '#67c23a'
   if (p >= 75) return '#409eff'
   if (p >= 50) return '#e6a23c'
@@ -204,17 +211,9 @@ const dimensionTag = computed(() =>
   DIMENSION_OPTIONS.find(d => d.value === props.goal.life_dimension)
 )
 
-/** 手填进度与账本进度的差距（百分点）；无账本或差 < 10 点时返回 0（不打扰）。 */
-const ledgerGap = computed(() => {
-  const ledger = props.goal.progress_ledger
-  if (ledger === null || ledger === undefined) return 0
-  const diff = Math.abs(props.goal.progress_percentage - ledger)
-  return diff >= 10 ? diff : 0
-})
-
 const circumference = 2 * Math.PI * 16
 const ringCircumference = `${circumference}`
-const ringOffset = computed(() => circumference - (props.goal.progress_percentage / 100) * circumference)
+const ringOffset = computed(() => circumference - (displayProgress.value / 100) * circumference)
 
 function toggleExpand() {
   expanded.value = !expanded.value
@@ -296,9 +295,6 @@ function handleMilestoneToggle(m: Milestone, status: string) {
       color: var(--el-text-color-secondary);
     }
 
-    .ps-ledger {
-      &.ps-gap { color: var(--el-color-warning, #e6a23c); }
-    }
   }
 
   .card-expanded {

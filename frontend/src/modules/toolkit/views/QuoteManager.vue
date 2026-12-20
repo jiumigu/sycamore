@@ -114,6 +114,14 @@
             @toggle="keepQuote(q)"
           />
           <div class="quote-actions">
+            <el-button
+              size="small"
+              text
+              type="primary"
+              @click="$router.push({ path: '/vocab', query: { quote: q.id } })"
+            >
+              记成用词
+            </el-button>
             <el-button size="small" text @click="openEdit(q)">✏️ 编辑</el-button>
             <el-button size="small" text type="danger" @click="handleDelete(q)">🗑️ 删除</el-button>
           </div>
