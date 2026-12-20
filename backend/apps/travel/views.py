@@ -855,7 +855,7 @@ class TravelWishViewSet(ModelViewSet):
                 return Response({'error': '计划不存在'}, status=status.HTTP_404_NOT_FOUND)
         else:
             # 🔴 城市只认心愿自己的（`wish.city`）：条目要落在这座城的站上，
-            #    让用户另填一个目的地就会出现「计划叫大理、条目挂在泉州」。
+            #    让用户另填一个目的地就会出现「计划叫大理、条目挂在成都」。
             #    `destination` 这一列已转只读派生，这里传了也会被站点覆盖。
             dest = wish.city or wish.province or ''
             name = (request.data.get('name') or '').strip() or (

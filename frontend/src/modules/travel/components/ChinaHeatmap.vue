@@ -23,7 +23,7 @@ const NO_DATA_COLOR = '#E9EDF3'
 /** 气泡缺 size 时的兜底直径，与后端 `BUBBLE_SIZE_MIN` 对齐 */
 const BUBBLE_SIZE_FALLBACK = 8
 
-/** 判断两个地名是否同一处（「宁德」↔「宁德市」），用于过滤来源明细里的自指项 */
+/** 判断两个地名是否同一处（「苏州」↔「苏州市」），用于过滤来源明细里的自指项 */
 const NAME_SUFFIX_RE = /(自治州|自治县|地区|市|州|盟|县|区)$/
 function sameName(a: string, b: string): boolean {
   if (a === b) return true

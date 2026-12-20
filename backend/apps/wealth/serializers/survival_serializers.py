@@ -349,7 +349,7 @@ class SurvivalCashSerializer(serializers.Serializer):
 
 
 class SurvivalCoverageSerializer(serializers.Serializer):
-    """三年赎回期覆盖率"""
+    """长阶段覆盖率"""
     pct = serializers.FloatField(allow_null=True)
     remaining_days = serializers.IntegerField(allow_null=True)
     reason = serializers.CharField(allow_null=True, required=False)

@@ -36,7 +36,7 @@
       <el-alert
         type="info" :closable="false" show-icon
         title="还没有长阶段"
-        description="长阶段是「一段长路」的容器（例如三年赎回期）：只汇总时间、钱、作品，不跑 KPI —— 周/月的判定留给它下面的小阶段。目前没有任何阶段被建成或标记为长阶段，所以这一页还没有账本。"
+        description="长阶段是「一段长路」的容器（例如一个跨年的长阶段）：只汇总时间、钱、作品，不跑 KPI —— 周/月的判定留给它下面的小阶段。目前没有任何阶段被建成或标记为长阶段，所以这一页还没有账本。"
       />
       <div class="sl-empty-cta">
         <el-button type="primary" @click="goSetup">去「制定配置」</el-button>

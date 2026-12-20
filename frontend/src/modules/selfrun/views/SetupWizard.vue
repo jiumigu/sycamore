@@ -32,7 +32,7 @@
         </el-form-item>
 
         <el-form-item label="阶段名称">
-          <el-input v-model="form.name" maxlength="100" placeholder="例如：赎回第一季 / 三年赎回期" />
+          <el-input v-model="form.name" maxlength="100" placeholder="例如：第一季 / 长阶段" />
         </el-form-item>
 
         <el-form-item v-if="form.shape === 'child'" label="上级阶段">
@@ -419,7 +419,7 @@ const parentStage = computed(() =>
 const busyChild = computed(() => {
   // 🔴 没选父阶段时**不能**按 `parent === null` 去找：
   //    长阶段自己的 `parent` 就是 null，会被当成「父下那个在跑的小阶段」，
-  //    于是提示变成「上级阶段下已有「三年赎回期」在跑」—— 自己挡自己。
+  //    于是提示变成「上级阶段下已有「长阶段」在跑」—— 自己挡自己。
   if (!form.parent) return null
   return stagesAll.value.find(
     s => s.parent === form.parent && (s.status === 'active' || s.status === 'paused'),

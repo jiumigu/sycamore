@@ -168,7 +168,7 @@ def get_province(city_name: str) -> str | None:
     if city_name in short_to_full:
         return short_to_full[city_name]
 
-    # 城市名当省份名（如 "宁德市" → "福建省"）
+    # 城市名当省份名（如 "苏州市" → "江苏省"）
     # 反向查找硬编码表：找包含此城市的省份
     for prov, cities in CITY_COORDS.items():
         if city_name in cities:
@@ -187,7 +187,7 @@ _NAME_SUFFIXES = ('自治州', '自治县', '地区', '市', '州', '盟', '县'
 
 
 def strip_city_suffix(name: str) -> str:
-    """剥掉行政区划后缀：温州市→温州、大理州→大理、福鼎市→福鼎"""
+    """剥掉行政区划后缀：苏州市→苏州、大理州→大理、义乌市→义乌"""
     for suffix in _NAME_SUFFIXES:
         if name.endswith(suffix):
             return name[: -len(suffix)]
@@ -235,7 +235,7 @@ def reset_coord_index() -> None:
 def resolve_place(city_name: str, province: str = '') -> tuple[str, float, float] | None:
     """名称 → (规范名, lat, lng)
 
-    规范名取自权威坐标表的 `name`，用于把「温州」/「温州市」这类同一地点的不同写法
+    规范名取自权威坐标表的 `name`，用于把「苏州」/「苏州市」这类同一地点的不同写法
     归并成一个气泡（否则地图上会出现两个重叠气泡）。
 
     ① 权威坐标表 `toolkit_city_coordinate`：全称 / 简称精确匹配，带省份时本省优先
@@ -258,7 +258,7 @@ def resolve_place(city_name: str, province: str = '') -> tuple[str, float, float
         if name in cities:
             lat, lng = cities[name]
             return (name, lat, lng)
-    # 兜底表只收了「市」结尾的全称（`泉州市`），用户嘴上说的是「泉州」——
+    # 兜底表只收了「市」结尾的全称（`成都市`），用户嘴上说的是「成都」——
     # 补一次后缀再找，与权威表索引「全称 + 去后缀」两种写法都收的口径对齐。
     # ⚠️ 这只是**写法归一**，不是猜坐标：找不到还是返回 None。
     if name and not name.endswith('市'):
@@ -283,7 +283,7 @@ def get_coordinates(city_name: str, province: str = '') -> tuple[float, float] |
 
 
 # ── 地级市归属解析（地市级热力图用）──────────────────────────────
-# 旅行记录里的 tname 粒度混杂（地级市「温州市」、县级市「福鼎市」、区县「泰顺县」），
+# 旅行记录里的 tname 粒度混杂（地级市「苏州市」、县级市「义乌市」、区县「东阳市」），
 # parentnode 有时是省、有时是地级市。要按地级市着色，必须先把每条记录归到地级市。
 
 _PREFECTURE_TYPES = ('地级市', '自治州', '地区', '盟')
@@ -292,7 +292,7 @@ _pref_index_cache: dict[str, str] | None = None
 
 
 def _prefecture_index() -> dict[str, str]:
-    """构建「名称 → 地级市名」索引：全称（温州市）+ 去后缀简称（温州/大理/喀什）。
+    """构建「名称 → 地级市名」索引：全称（苏州市）+ 去后缀简称（苏州/大理/喀什）。
 
     只含地级市 / 自治州 / 地区 / 盟。首次调用时查库，进程内缓存。
     """
@@ -329,8 +329,8 @@ def reset_prefecture_index() -> None:
 def resolve_prefecture(city: str, parent: str = '') -> str:
     """把一条记录的「城市 + 上级」归到地级市，返回地级市名（无法判定返回 ''）
 
-    ① `city` 本身是地级市（「温州市」/「温州」）→ 直接用它
-    ② `parent` 是地级市（city 为县级市/区县，如「福鼎市 ← 宁德市」）→ 用 parent
+    ① `city` 本身是地级市（「苏州市」/「苏州」）→ 直接用它
+    ② `parent` 是地级市（city 为县级市/区县，如「义乌市 ← 金华市」）→ 用 parent
     ③ `parent` 是直辖市（「北京市」）→ 返回 `city`（地图上直辖市按区渲染）
     """
     idx = _prefecture_index()
@@ -741,9 +741,9 @@ def norm_place(city: str | None, province: str | None) -> str:
 
 
 def place_key(city: str | None, province: str | None) -> str:
-    """分组键：剥离行政后缀，兼容「南京」与「南京市」写成两组
+    """分组键：剥离行政后缀，兼容「苏州」与「苏州市」写成两组
 
-    注意不剥离单字「州」，避免「杭州」被截断。
+    注意不剥离单字「州」，避免「苏州」被截断。
     """
     place = norm_place(city, province)
     for suffix in _PLACE_SUFFIXES:

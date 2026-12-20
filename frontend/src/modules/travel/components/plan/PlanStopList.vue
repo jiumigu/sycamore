@@ -17,7 +17,7 @@
       @move-item="relocateItem"
     />
     <div v-if="plan.stops.length === 0" class="empty-stops">
-      这条路线还没有站 —— 在下面加第一站，比如「泉州」
+      这条路线还没有站 —— 在下面加第一站，比如「成都」
     </div>
 
     <!-- 加一站 -->
@@ -25,7 +25,7 @@
       <el-input
         v-model="newStop.city"
         size="small"
-        placeholder="加一站，如：泉州"
+        placeholder="加一站，如：成都"
         class="add-city"
         @keyup.enter="submitStop"
       />
@@ -68,7 +68,7 @@
         <el-input
           v-model="newTransfer.name"
           size="small"
-          placeholder="如：宁德→泉州 高铁"
+          placeholder="如：成都→西安 高铁"
           class="transfer-name"
           @keyup.enter="submitTransfer"
         />

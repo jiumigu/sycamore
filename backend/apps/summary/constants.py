@@ -166,7 +166,7 @@ CORRELATION_PAIRS: list[dict] = [
         'left': 'times', 'right': 'income',
         'left_label': '投入时间', 'right_label': '收入',
         'unit_left': '小时', 'unit_right': '元',
-        'why': '谋生期里投入的时间应当换来收入；离职后这条链会断',
+        'why': '谋生期里投入的时间应当换来收入；暂停工作后这条链会断',
     },
     {
         'key': 'expense_sugar',

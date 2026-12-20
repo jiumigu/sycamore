@@ -320,7 +320,7 @@
           </div>
         </el-form-item>
         <el-form-item label="最终决定">
-          <el-input v-model="decideForm.final_decision" placeholder="如：离职 / 留下 / 暂不动作（可与采纳二选一）" maxlength="50" show-word-limit />
+          <el-input v-model="decideForm.final_decision" placeholder="如：接受 / 留下 / 暂不动作（可与采纳二选一）" maxlength="50" show-word-limit />
         </el-form-item>
         <el-form-item label="决定日期">
           <el-date-picker v-model="decideForm.decision_date" type="date" placeholder="选择日期"

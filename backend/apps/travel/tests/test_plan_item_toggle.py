@@ -26,7 +26,7 @@ def _toggle_url(plan_id: int) -> str:
 @pytest.fixture
 def plan_with_items(db):
     plan = TravelPlan.objects.create(
-        user_id=1, name='测试行程', destination='龙岩', total_estimate=500,
+        user_id=1, name='测试行程', destination='桂林', total_estimate=500,
     )
     a = TravelPlanItem.objects.create(plan=plan, item_type='scenic', name='永定土楼', estimate_cost=100)
     b = TravelPlanItem.objects.create(plan=plan, item_type='food', name='客家菜', estimate_cost=80)

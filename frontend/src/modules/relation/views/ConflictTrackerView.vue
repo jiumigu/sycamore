@@ -151,7 +151,7 @@
           <el-date-picker v-model="form.event_date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
         <el-form-item label="标签">
-          <el-input v-model="form.tags" placeholder="逗号分隔，如：猫咪,败家" />
+          <el-input v-model="form.tags" placeholder="逗号分隔，如：标签一,标签二" />
         </el-form-item>
       </el-form>
       <template #footer>

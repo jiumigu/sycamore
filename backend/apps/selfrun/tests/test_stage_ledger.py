@@ -48,7 +48,7 @@ def _long_stage(*, days=10, principal=96000, status='active', end_days=0):
     """
     today = timezone.localdate()
     return SelfRunStage.objects.create(
-        name='三年赎回期', start_date=today - dt.timedelta(days=days - 1),
+        name='长阶段', start_date=today - dt.timedelta(days=days - 1),
         end_date=today + dt.timedelta(days=end_days), status=status,
         ledger_config={'pool_principal': principal} if principal is not None else {},
     )

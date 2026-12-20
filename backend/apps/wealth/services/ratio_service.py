@@ -158,7 +158,7 @@ def _position_accounts(rows: list[tuple[float, object]]) -> dict[str, float]:
 
       ① **形态为「公积金」的科目 → 合并到 `accumulationfund`**。
          公积金是**跨科目的语义量**（同一形态可以有多条：用户实测有
-         「公积金浙江」+「公积金福建」），旧表把它压成一个物理列。
+         「公积金账户B」+「公积金账户A」），旧表把它压成一个物理列。
          合并到这里而不是另开一个键，是为了**不让同一笔钱在两个键里
          各出现一次**（那会让任何 Σaccounts.values() 双计）。
       ② 其余科目 → 用 `code`（旧表列名，界面按它对齐固定列）。
@@ -173,7 +173,7 @@ def _position_accounts(rows: list[tuple[float, object]]) -> dict[str, float]:
 
     🔴 v3.62.24 之前的实现（改前务必读这段，别改回去）：
        `code = account.code; if not code: continue; out[code] += amount`
-       —— 按纯 code 汇总。用户新建「公积金浙江」(code=`accfund_zj`) 后，
+       —— 按纯 code 汇总。用户新建「公积金账户B」(code=`accfund_b`) 后，
        `accounts` 里只有 `accfund_zj` 而没有 `accumulationfund`，
        于是界面上「公积金」这一行、饼图那块、公积金占比、趋势线、
        快照历史列 **5 处一起恒显 0**，且全程不报错（读的是

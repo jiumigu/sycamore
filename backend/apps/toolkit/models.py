@@ -556,7 +556,7 @@ class DecisionRecord(models.Model):
 
 
 class AskScene(models.Model):
-    """AI 问答库·业务场景容器——区分不同业务场景（工作/备考/写作…），场景下聚合主题与多轮对话"""
+    """AI 问答库·业务场景容器——区分不同业务场景（工作/学习/写作…），场景下聚合主题与多轮对话"""
 
     user_id = models.IntegerField(default=1, verbose_name='用户ID')
     name = models.CharField(max_length=100, unique=True, verbose_name='场景名称')
@@ -567,7 +567,7 @@ class AskScene(models.Model):
 
     class Meta:
         db_table = 'toolkit_ask_scene'
-        db_table_comment = 'AI 问答库 · 场景：区分工作 / 备考 / 写作等业务场景'
+        db_table_comment = 'AI 问答库 · 场景：区分工作 / 学习 / 写作等业务场景'
         ordering = ['sort', 'id']
         verbose_name = 'AI 问答场景'
 

@@ -37,7 +37,7 @@ def client():
     return APIClient()
 
 
-def _run_payload(name='离职适应期', **over):
+def _run_payload(name='适应期', **over):
     base = {
         'name': name,
         'start_date': str(TODAY),
@@ -66,7 +66,7 @@ def test_list_defaults_to_run_kind(client):
     assert r.status_code == 201, r.data
 
     names = [s['name'] for s in client.get(f'{URL}/stages/').data]
-    assert names == ['离职适应期']
+    assert names == ['适应期']
     assert '小学期' not in names
 
 
@@ -78,7 +78,7 @@ def test_list_kind_record_and_all(client):
     assert [s['name'] for s in only_record] == ['小学期']
 
     both = client.get(f'{URL}/stages/?kind=all').data
-    assert sorted(s['name'] for s in both) == ['小学期', '离职适应期']
+    assert sorted(s['name'] for s in both) == ['小学期', '适应期']
     # 序列化器要下发类型与显示词（前端不抄第三份中文表）
     rec = next(s for s in both if s['name'] == '小学期')
     assert rec['stage_kind'] == STAGE_KIND_RECORD
@@ -212,7 +212,7 @@ def test_closed_list_excludes_record_stages(client):
     client.post(f'{URL}/stages/{sid}/summary/', {'text': '测验用'}, format='json')
     resp = client.post(f'{URL}/stages/{sid}/close/', {'end_date': str(TODAY)}, format='json')
     assert resp.status_code == 200, resp.data
-    assert [s.name for s in get_closed_stages()] == ['离职适应期']
+    assert [s.name for s in get_closed_stages()] == ['适应期']
 
 
 def test_list_stages_service_rejects_bad_shape():

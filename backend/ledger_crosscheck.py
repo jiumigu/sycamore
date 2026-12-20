@@ -2,7 +2,7 @@
 
 ## 为什么要有它
 
-v3.64.20 把「三年赎回期」从「一个模块」搬成「自我运转下的一个长阶段」。
+v3.64.20 把「赎回期」从「一个模块」搬成「自我运转下的一个长阶段」。
 搬动的不是代码，是**同一批数字的出处** —— 而这种搬家最容易出的错是
 「数变了，但没人说得清是搬错了还是口径本来就错」。
 
@@ -70,11 +70,11 @@ def _inputs():
 
     from apps.selfrun.models import SelfRunStage
 
-    stage = (
-        SelfRunStage.objects
-        .filter(parent__isnull=True, name='三年赎回期')
-        .order_by('id')
-        .first()
+    # 取第一个带 ledger_config 的顶层阶段（长阶段），不硬编码具体名字
+    stage = next(
+        (s for s in SelfRunStage.objects.filter(parent__isnull=True).order_by('id')
+         if s.ledger_config),
+        None,
     )
     if stage is None:
         stage = (

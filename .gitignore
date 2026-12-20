@@ -117,3 +117,7 @@ backend/travel_import_*.py
 
 # 自用详细版变更日志（不提交）
 CHANGELOG.full.md
+
+# 个人数据导入脚本（本地保留，不入库）
+backend/travel_import_wishes.py
+backend/city_add_scenic.py

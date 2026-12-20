@@ -27,9 +27,9 @@ MAP_URL = '/api/travel/map/data/'
 
 # 测试库的 toolkit_city_coordinate 是空表，按需造最小地级市样本
 PREFECTURES = [
-    ('温州市', '浙江省', '地级市'),
-    ('宁德市', '福建省', '地级市'),
+    ('嘉兴市', '浙江省', '地级市'),
     ('金华市', '浙江省', '地级市'),
+    ('湖州市', '浙江省', '地级市'),
     ('大理州', '云南省', '地级市'),
     ('喀什地区', '新疆维吾尔自治区', '地区'),
 ]
@@ -64,16 +64,16 @@ def _rec(city, parent, year=2024, cost=0, rating=None):
 
 def test_resolve_prefecture_by_full_and_short_name(prefectures):
     """① tname 本身就是地级市（全称或简称）"""
-    assert resolve_prefecture('温州市', '浙江省') == '温州市'
-    assert resolve_prefecture('温州', '浙江') == '温州市'
+    assert resolve_prefecture('嘉兴市', '浙江省') == '嘉兴市'
+    assert resolve_prefecture('嘉兴', '浙江') == '嘉兴市'
     assert resolve_prefecture('大理', '云南') == '大理州'
     assert resolve_prefecture('喀什', '新疆') == '喀什地区'
 
 
 def test_resolve_prefecture_from_parent(prefectures):
     """② tname 是县级市/区县 → 归到 parentnode 的地级市"""
-    assert resolve_prefecture('福鼎市', '宁德市') == '宁德市'
-    assert resolve_prefecture('泰顺县', '温州市') == '温州市'
+    assert resolve_prefecture('义乌市', '金华市') == '金华市'
+    assert resolve_prefecture('海宁市', '嘉兴市') == '嘉兴市'
     assert resolve_prefecture('义乌市', '金华市') == '金华市'
 
 
@@ -103,31 +103,31 @@ def test_heat_level(count, expected):
 
 def test_map_data_aggregates_by_prefecture(prefectures):
     """县级市与地级市混写时，应合并到同一个地级市计数"""
-    _rec('温州市', '浙江省')
-    _rec('温州', '浙江')
-    _rec('泰顺县', '温州市')       # 县级 → 温州市
-    _rec('福鼎市', '宁德市')       # 县级市 → 宁德市
-    _rec('宁德', '福建')
+    _rec('嘉兴市', '浙江省')
+    _rec('嘉兴', '浙江')
+    _rec('海宁市', '嘉兴市')       # 县级 → 嘉兴市
+    _rec('义乌市', '金华市')       # 县级市 → 金华市
+    _rec('金华', '浙江')
 
     data = MapDataService.get_map_data()
     heat = {h['name']: h for h in data['heatmap']}
 
-    assert heat['温州市']['count'] == 3
-    assert heat['温州市']['level'] == '频繁'
-    assert heat['宁德市']['count'] == 2
-    assert heat['宁德市']['level'] == '多次'
+    assert heat['嘉兴市']['count'] == 3
+    assert heat['嘉兴市']['level'] == '频繁'
+    assert heat['金华市']['count'] == 2
+    assert heat['金华市']['level'] == '多次'
     assert data['heat_max'] == 3
 
 
 def test_map_data_heatmap_sorted_desc_and_has_level(prefectures):
     """热力按次数倒序，且每项带档位"""
     for _ in range(5):
-        _rec('温州市', '浙江省')
-    _rec('宁德市', '福建省')
+        _rec('嘉兴市', '浙江省')
+    _rec('金华市', '浙江省')
 
     data = MapDataService.get_map_data()
     names = [h['name'] for h in data['heatmap']]
-    assert names == ['温州市', '宁德市']
+    assert names == ['嘉兴市', '金华市']
     assert data['heatmap'][0]['level'] == '深度游'
     assert data['heatmap'][1]['level'] == '偶尔'
     assert 'province' not in data['heatmap'][0]      # 旧字段已移除
@@ -136,11 +136,11 @@ def test_map_data_heatmap_sorted_desc_and_has_level(prefectures):
 
 def test_map_data_year_filter(prefectures):
     """年份过滤仍生效"""
-    _rec('温州市', '浙江省', year=2023)
-    _rec('宁德市', '福建省', year=2025)
+    _rec('嘉兴市', '浙江省', year=2023)
+    _rec('金华市', '浙江省', year=2025)
 
     data = MapDataService.get_map_data(year_from=2025)
-    assert [h['name'] for h in data['heatmap']] == ['宁德市']
+    assert [h['name'] for h in data['heatmap']] == ['金华市']
 
 
 def test_map_data_empty(prefectures):
@@ -153,38 +153,38 @@ def test_map_data_empty(prefectures):
 # ===== 接口 =====
 
 def test_map_data_api_returns_prefecture_names(client, prefectures):
-    _rec('温州市', '浙江省')
-    _rec('福鼎市', '宁德市')
+    _rec('嘉兴市', '浙江省')
+    _rec('义乌市', '金华市')
 
     res = client.get(MAP_URL)
     assert res.status_code == 200
     heat = {h['name']: h['count'] for h in res.data['heatmap']}
-    assert heat == {'温州市': 1, '宁德市': 1}
+    assert heat == {'嘉兴市': 1, '金华市': 1}
     assert res.data['heat_max'] == 1
 
 
-# ===== 来源明细（解释「福鼎市去哪了」）=====
+# ===== 来源明细（解释「义乌市去哪了」）=====
 
 def test_heatmap_keeps_source_breakdown(prefectures):
     """县级市/区县的到访并入所属地级市，同时保留来源明细供 tooltip 展示"""
-    _rec('宁德', '福建')
-    _rec('福鼎市', '宁德市')
-    _rec('寿宁县', '宁德市')
+    _rec('金华', '浙江')
+    _rec('义乌市', '金华市')
+    _rec('东阳市', '金华市')
 
     heat = {h['name']: h for h in MapDataService.get_map_data()['heatmap']}
-    entry = heat['宁德市']
+    entry = heat['金华市']
     assert entry['count'] == 3
     assert {s['city']: s['count'] for s in entry['sources']} == {
-        '宁德': 1, '福鼎市': 1, '寿宁县': 1,
+        '金华': 1, '义乌市': 1, '东阳市': 1,
     }
 
 
 # ===== 气泡点位（权威坐标表驱动）=====
 
 COORDS = [
-    ('温州市', '浙江省', '地级市', 120.70, 28.00),
-    ('宁德市', '福建省', '地级市', 119.55, 26.67),
-    ('福鼎市', '福建省', '县级市', 120.22, 27.32),
+    ('嘉兴市', '浙江省', '地级市', 120.70, 28.00),
+    ('金华市', '浙江省', '地级市', 119.55, 26.67),
+    ('义乌市', '浙江省', '县级市', 120.22, 27.32),
     ('朝阳区', '北京市', '市辖区', 116.44, 39.92),
     ('朝阳区', '吉林省', '市辖区', 125.29, 43.83),
 ]
@@ -204,14 +204,14 @@ def coords(db):
 
 def test_resolve_place_uses_own_point_for_county_city(coords):
     """县级市有独立点位时用自己的坐标，而不是塌到上级市中心"""
-    assert resolve_place('福鼎市', '福建省') == ('福鼎市', 27.32, 120.22)
-    assert resolve_place('宁德市', '福建省') == ('宁德市', 26.67, 119.55)
+    assert resolve_place('义乌市', '浙江省') == ('义乌市', 27.32, 120.22)
+    assert resolve_place('金华市', '浙江省') == ('金华市', 26.67, 119.55)
 
 
 def test_resolve_place_short_name_maps_to_canonical(coords):
-    """简称归一到坐标表规范名（「温州」→「温州市」）"""
-    assert resolve_place('温州')[0] == '温州市'
-    assert resolve_place('宁德')[0] == '宁德市'
+    """简称归一到坐标表规范名（「嘉兴」→「嘉兴市」）"""
+    assert resolve_place('嘉兴')[0] == '嘉兴市'
+    assert resolve_place('金华')[0] == '金华市'
 
 
 def test_resolve_place_is_province_aware(coords):
@@ -227,23 +227,23 @@ def test_get_coordinates_falls_back_to_hardcoded(db):
 
 
 def test_bubbles_merge_same_place_written_differently(coords):
-    """「温州」与「温州市」是同一地点，只出一个气泡（否则两点重叠）"""
-    _rec('温州', '浙江')
-    _rec('温州市', '浙江省')
+    """「嘉兴」与「嘉兴市」是同一地点，只出一个气泡（否则两点重叠）"""
+    _rec('嘉兴', '浙江')
+    _rec('嘉兴市', '浙江省')
 
     bubbles = MapDataService.get_map_data()['bubbles']
-    assert [b['city'] for b in bubbles] == ['温州市']
+    assert [b['city'] for b in bubbles] == ['嘉兴市']
     assert bubbles[0]['count'] == 2
 
 
 def test_bubbles_keep_county_city_on_its_own_point(coords):
-    """福鼎市气泡落在自身坐标上，与宁德市区分开"""
-    _rec('福鼎市', '宁德市')
-    _rec('宁德市', '福建省')
+    """义乌市气泡落在自身坐标上，与金华市区分开"""
+    _rec('义乌市', '金华市')
+    _rec('金华市', '浙江省')
 
     bubbles = {b['city']: b for b in MapDataService.get_map_data()['bubbles']}
-    assert bubbles['福鼎市']['latitude'] == 27.32
-    assert bubbles['宁德市']['latitude'] == 26.67
+    assert bubbles['义乌市']['latitude'] == 27.32
+    assert bubbles['金华市']['latitude'] == 26.67
 
 
 # ===== 气泡直径 =====
@@ -267,8 +267,8 @@ def test_bubble_size_grows_with_visit_count():
 
 def test_map_bubbles_use_bubble_size(coords):
     """接口下发的 size 就是 bubble_size 的值，前端不再算第二套刻度"""
-    _rec('温州市', '浙江省', cost=3000)
-    _rec('温州市', '浙江省', cost=2000)
+    _rec('嘉兴市', '浙江省', cost=3000)
+    _rec('嘉兴市', '浙江省', cost=2000)
 
     bubbles = MapDataService.get_map_data()['bubbles']
     assert len(bubbles) == 1

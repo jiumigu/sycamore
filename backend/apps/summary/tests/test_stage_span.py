@@ -200,14 +200,14 @@ class TestStageCompare:
         assert row['weakest'] is None
 
     def test_top_level_only(self):
-        parent = _run_stage('三年赎回期', JAN1, None)
+        parent = _run_stage('长阶段', JAN1, None)
         SelfRunStage.objects.create(
-            name='离职适应期', stage_kind='run', status='active',
+            name='适应期', stage_kind='run', status='active',
             start_date=JAN1, end_date=dt.date(YEAR, 12, 31), parent=parent,
         )
         rows = StageSpanService.stage_compare()['stages']
 
-        assert [r['name'] for r in rows] == ['三年赎回期']
+        assert [r['name'] for r in rows] == ['长阶段']
 
     def test_stages_are_in_life_order(self):
         _record_stage('近期', dt.date(YEAR - 1, 1, 1), dt.date(YEAR - 1, 12, 31))

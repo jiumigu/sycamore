@@ -38,7 +38,7 @@ def _leaf(name='小阶段', **over):
     return base
 
 
-def _long(name='三年赎回期', **over):
+def _long(name='长阶段', **over):
     base = {
         'name': name,
         'start_date': str(timezone.localdate()),
@@ -236,7 +236,7 @@ def test_list_shape_filter(client):
     assert [s['name'] for s in leaf] == ['小阶段']
 
     long_rows = client.get(f'{URL}/stages/?status=active&shape=long').json()
-    assert [s['name'] for s in long_rows] == ['三年赎回期']
+    assert [s['name'] for s in long_rows] == ['长阶段']
 
     # 不带 shape ⇒ 两行都在：这就是「漏带参数就取第一条」的真坑
     assert len(client.get(f'{URL}/stages/?status=active').json()) == 2

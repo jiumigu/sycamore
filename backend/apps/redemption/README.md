@@ -3,7 +3,7 @@
 > 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
 
 这个 app 现在只剩一层：`services.py` 里那几个**按区间算数的纯函数**。
-「三年赎回期」不再是一个模块，而是**自我运转下的一个长阶段**
+「长阶段」不再是一个模块，而是**自我运转下的一个长阶段**
 （`selfrun_stage` 顶级那一行，`ledger_config.pool_principal` 记本金）——
 界面在「阶段账本」（`/selfrun/stage`），读数由
 `GET /api/selfrun/stages/<pk>/ledger/` 提供。

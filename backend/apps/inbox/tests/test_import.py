@@ -2,7 +2,7 @@
 
 修的三件事各钉一条 —— 它们的共同长相是**不报错、数看着合理**：
 
-① 类别写死 `study`、tags 无条件前缀「备考」⇒ 一次备考导入的工具伪装成通用功能。
+① 类别写死 `study`、tags 无条件前缀某个阶段标签⇒ 一次学习导入的工具伪装成通用功能。
 ② 缺标题 / 日期解析不了的行 `continue` 静默吃掉 ⇒ 「成功 3 失败 2」说不出是哪两行。
 ③ `failed[]` 前端从不渲染 ⇒ 后端其实报了，用户永远看不到。
 """
@@ -21,11 +21,11 @@ class TestParseCsvCategory:
         )
         item = parsed['items'][0]
         assert item['category'] == 'todo'
-        # 阶段列没写 ⇒ 不进 tags，也不该凭空多一个「备考」
+        # 阶段列没写 ⇒ 不进 tags，也不该凭空多一个阶段标签
         assert item['tags'] == ''
 
     def test_unknown_category_falls_back_to_other_and_keeps_as_tag(self):
-        """旧模板把备考阶段写在 category 列 ⇒ 当阶段收进 tags，类别落 other。"""
+        """旧模板把学习阶段写在 category 列 ⇒ 当阶段收进 tags，类别落 other。"""
         parsed = InboxImportService.parse_csv(
             'content,category\n精读开发模型,基础期\n'
         )

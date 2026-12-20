@@ -788,7 +788,7 @@ def _cash_months() -> tuple[float | None, str]:
 def _stage_window() -> tuple[date | None, date | None]:
     """当前**长阶段**的窗口 —— 只读复用自我运转，本模块不另存一份
 
-    ⚠️ 2026-11-02 起「三年赎回期」不再是一个独立模块，而是 `selfrun` 下的一个
+    ⚠️ 2026-11-02 起「长阶段」不再是一个独立模块，而是 `selfrun` 下的一个
        **长阶段**（赎回期窗口 = 阶段起止）。本函数因此改读阶段，名字也从
        `_redemption_window` 改过来 —— 留着旧名会让人以为还有一张赎回期表。
     ⚠️ 取不到就返回 `(None, None)`，由 `coverage_pct` 输出「窗口未配置」，

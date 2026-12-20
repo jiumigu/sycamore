@@ -275,7 +275,7 @@ function blankForm(): AssetAccountFormData {
   return {
     name: '', code: '', category: '流动性', account_kind: DEFAULT_ACCOUNT_KIND, institution: '',
     // 🔴 由**形态**推出，不写死 true。
-    //    这里曾硬编码 `is_liquid: true`：用户新建「公积金福建」时改了形态却
+    //    这里曾硬编码 `is_liquid: true`：用户新建「公积金账户A」时改了形态却
     //    忘了关这个开关（它决定**算不算应急金**），于是库里留下列
     //    `account_kind='公积金' AND is_liquid=1` 的组合 —— 一旦录金额，
     //    应急金月数会往上虚高，而界面上完全看不出（勾是开着的）。
@@ -289,7 +289,7 @@ const form = reactive<AssetAccountFormData>(blankForm())
 /**
  * 「点了没反应」自证体检（v3.62.26 · 临时；定位完成后这一段可整体删掉）。
  *
- * 起因：用户连续两轮报「点公积金福建的编辑按钮无响应」。而自动化 4 轮 ≈20 个场景全绿、
+ * 起因：用户连续两轮报「点「公积金账户A」的编辑按钮无响应」。而自动化 4 轮 ≈20 个场景全绿、
  * dev server 提供的也确实是当前代码 —— 现场状态与我这边不同，**再靠猜没有意义**。
  * 按 §103 的判据：只要出现「点了没反应」，**先做一次命中探针**，
  * 让代码自己交代是哪种「无响应」，而不是让人再猜一轮、再试一轮。

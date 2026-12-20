@@ -7,7 +7,7 @@
  *
  * 统一口径（此前有三份并行实现、规则互不相同，已收敛到本文件）：
  *   人名  保留首字：张三 → 吴**
- *   地点  保留首字：福州鼓楼区 → 福***
+ *   地点  保留首字：某市某区 → 某***
  *   文本  保留首字：大学社团活动 → 大***
  *   整段  ***（备注、付出、标签等）
  *   金额  整串掩码：*,***.**（不保留任何位——旧实现保留末位会泄漏精度位）
@@ -53,7 +53,7 @@ export function maskTags(tags: string | string[] | null | undefined, enabled: bo
   return MASK_TEXT
 }
 
-/** 地点脱敏：福州鼓楼区 → 福*** */
+/** 地点脱敏：某市某区 → 某*** */
 export function maskLocation(value: string | null | undefined, enabled: boolean): string {
   return maskHead(value, enabled, MASK_TEXT)
 }

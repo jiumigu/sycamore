@@ -475,7 +475,7 @@ function downloadAll() {
     >
       <el-form label-position="top">
         <el-form-item label="它叫什么" required>
-          <el-input v-model="form.name" maxlength="120" placeholder="例如：《离职准备 SOP》" />
+          <el-input v-model="form.name" maxlength="120" placeholder="例如：《项目收尾 SOP》" />
         </el-form-item>
         <el-form-item label="一句话是什么">
           <el-input

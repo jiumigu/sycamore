@@ -17,25 +17,25 @@ from apps.travel.services import TravelPlanService
 PLANS = '/api/travel/plans/'
 
 
-def _route(name='闽粤沿海线', start=date(2026, 12, 1)):
-    """宁德 → 泉州(2 天) → 潮州(待定) → 广州(1 天)，外加两段城际交通
+def _route(name='西南环线', start=date(2026, 12, 1)):
+    """西安 → 成都(2 天) → 昆明(待定) → 贵阳(1 天)，外加两段城际交通
 
     金额故意带小数与「不整」的分布，避免四舍五入把错误抹平：
-        泉州 80.50 + 29.50 = 110.00、潮州 60.00、广州 0（没录）
+        成都 80.50 + 29.50 = 110.00、昆明 60.00、贵阳 0（没录）
         城际 120.00 + 180.00 = 300.00
     """
     plan = TravelPlan.objects.create(
         user_id=1, name=name, destination='', start_date=start, status='计划中',
     )
-    quanzhou = TravelPlanStop.objects.create(plan=plan, city='泉州', province='福建省', order=1, days=2)
-    chaozhou = TravelPlanStop.objects.create(plan=plan, city='潮州', order=2)
-    guangzhou = TravelPlanStop.objects.create(plan=plan, city='广州', order=3, days=1)
+    quanzhou = TravelPlanStop.objects.create(plan=plan, city='成都', province='四川省', order=1, days=2)
+    chaozhou = TravelPlanStop.objects.create(plan=plan, city='昆明', order=2)
+    guangzhou = TravelPlanStop.objects.create(plan=plan, city='贵阳', order=3, days=1)
 
-    TravelPlanItem.objects.create(plan=plan, stop=quanzhou, item_type='food', name='牛肉清汤粉', estimate_cost=Decimal('80.50'))
-    TravelPlanItem.objects.create(plan=plan, stop=quanzhou, item_type='scenic', name='开元寺', estimate_cost=Decimal('29.50'))
+    TravelPlanItem.objects.create(plan=plan, stop=quanzhou, item_type='food', name='汤面', estimate_cost=Decimal('80.50'))
+    TravelPlanItem.objects.create(plan=plan, stop=quanzhou, item_type='scenic', name='博物馆', estimate_cost=Decimal('29.50'))
     TravelPlanItem.objects.create(plan=plan, stop=chaozhou, item_type='food', name='牛肉火锅', estimate_cost=Decimal('60'))
-    TravelPlanItem.objects.create(plan=plan, item_type='transport', name='宁德→泉州 高铁', estimate_cost=Decimal('120'))
-    TravelPlanItem.objects.create(plan=plan, item_type='transport', name='潮州→广州 高铁', estimate_cost=Decimal('180'))
+    TravelPlanItem.objects.create(plan=plan, item_type='transport', name='西安→成都 高铁', estimate_cost=Decimal('120'))
+    TravelPlanItem.objects.create(plan=plan, item_type='transport', name='昆明→贵阳 高铁', estimate_cost=Decimal('180'))
 
     TravelPlanService.recalculate_total(plan)
     plan.refresh_from_db()
@@ -55,11 +55,11 @@ def test_detail_splits_three_layers(route):
     plan, quanzhou, chaozhou, guangzhou = route
     data = APIClient().get(f'{PLANS}{plan.pk}/').data
 
-    assert [s['city_input'] for s in data['stops']] == ['泉州', '潮州', '广州']
+    assert [s['city_input'] for s in data['stops']] == ['成都', '昆明', '贵阳']
     assert [s['subtotal'] for s in data['stops']] == [110.0, 60.0, 0.0]
 
     # 城际交通不混进任何城市
-    assert [i['name'] for i in data['transfer_items']] == ['宁德→泉州 高铁', '潮州→广州 高铁']
+    assert [i['name'] for i in data['transfer_items']] == ['西安→成都 高铁', '昆明→贵阳 高铁']
     assert data['transfer_total'] == 300.0
 
     # 🔴 恒等式：Σ各站 + 路上 = 总额（按定义必成立，不依赖造数巧合）
@@ -89,7 +89,7 @@ def test_list_omits_items_but_keeps_stops(route):
     rows = rows['results'] if isinstance(rows, dict) else rows
 
     target = next(r for r in rows if r['id'] == plan.pk)
-    assert [s['city_input'] for s in target['stops']] == ['泉州', '潮州', '广州']
+    assert [s['city_input'] for s in target['stops']] == ['成都', '昆明', '贵阳']
     assert 'items' not in target['stops'][0]
     assert target['stops_total'] == 170.0
 
@@ -99,7 +99,7 @@ def test_detail_includes_stop_items(route):
     plan, quanzhou, *_ = route
     data = APIClient().get(f'{PLANS}{plan.pk}/').data
     first = data['stops'][0]
-    assert {i['name'] for i in first['items']} == {'牛肉清汤粉', '开元寺'}
+    assert {i['name'] for i in first['items']} == {'汤面', '博物馆'}
     assert all(i['stop'] == quanzhou.pk for i in first['items'])
 
 
@@ -123,7 +123,7 @@ def test_arrive_date_stops_at_unknown_days(route):
     plan, *_ = route
     data = APIClient().get(f'{PLANS}{plan.pk}/').data
     dates = [s['arrive_date'] for s in data['stops']]
-    # 泉州 12-01 到，2 天 ⇒ 潮州 12-03；潮州天数未知 ⇒ 广州算不出
+    # 成都 12-01 到，2 天 ⇒ 昆明 12-03；昆明天数未知 ⇒ 贵阳算不出
     assert dates == ['2026-12-01', '2026-12-03', None]
 
 
@@ -166,7 +166,7 @@ def test_patch_days_recomputes_arrive_dates(route):
 def test_patch_city_updates_derived_destination(route):
     """`destination` 是派生的：改最后一站的城市，它必须跟着变。"""
     plan, quanzhou, chaozhou, guangzhou = route
-    assert plan.destination == '广州'
+    assert plan.destination == '贵阳'
 
     APIClient().patch(f'{PLANS}{plan.pk}/stops/{guangzhou.pk}/', {'city': '佛山'}, format='json')
     plan.refresh_from_db()
@@ -181,7 +181,7 @@ def test_delete_stop_with_items_is_blocked(route):
 
     assert resp.status_code == 400
     assert '2 条' in resp.data['error']
-    assert {b['name'] for b in resp.data['blocking']} == {'牛肉清汤粉', '开元寺'}
+    assert {b['name'] for b in resp.data['blocking']} == {'汤面', '博物馆'}
     assert TravelPlanItem.objects.filter(stop=quanzhou).count() == 2
 
 
@@ -195,7 +195,7 @@ def test_delete_empty_stop_recomputes_total(route):
 
     plan.refresh_from_db()
     assert plan.total_estimate == before  # 空站没金额，删了总额不变
-    assert plan.destination == '潮州'  # 末站变了，派生值跟着回退
+    assert plan.destination == '昆明'  # 末站变了，派生值跟着回退
 
 
 @pytest.mark.django_db
@@ -213,10 +213,10 @@ def test_reorder_only_touches_order(route):
     assert after['total_estimate'] == before['total_estimate']
     # 每个条目的归属站没动（只是站的顺序变了）
     by_id = {s['id']: s for s in after['stops']}
-    assert {i['name'] for i in by_id[quanzhou.pk]['items']} == {'牛肉清汤粉', '开元寺'}
+    assert {i['name'] for i in by_id[quanzhou.pk]['items']} == {'汤面', '博物馆'}
     assert by_id[guangzhou.pk]['items'] == []
     # 首尾互换 ⇒ 派生的 destination 跟着变
-    assert after['destination'] == '潮州'
+    assert after['destination'] == '昆明'
 
 
 @pytest.mark.django_db
@@ -243,9 +243,9 @@ def test_reorder_rejects_bad_payload(route):
 
 @pytest.mark.django_db
 def test_move_item_changes_attribution_not_total(route):
-    """把「牛肉清汤粉」从泉州挪到潮州：两站合计此消彼长，总额不变。"""
+    """把「汤面」从成都挪到昆明：两站合计此消彼长，总额不变。"""
     plan, quanzhou, chaozhou, _ = route
-    item = plan.items.get(name='牛肉清汤粉')
+    item = plan.items.get(name='汤面')
 
     resp = APIClient().post(
         f'{PLANS}{plan.pk}/items/{item.pk}/move/', {'stop': chaozhou.pk}, format='json',
@@ -255,7 +255,7 @@ def test_move_item_changes_attribution_not_total(route):
 
     data = APIClient().get(f'{PLANS}{plan.pk}/').data
     subs = {s['city_input']: s['subtotal'] for s in data['stops']}
-    assert subs == {'泉州': 29.5, '潮州': 140.5, '广州': 0.0}
+    assert subs == {'成都': 29.5, '昆明': 140.5, '贵阳': 0.0}
     assert data['total_estimate'] == 470.0
 
 
@@ -286,9 +286,9 @@ def test_create_plan_with_destination_makes_one_stop():
     data = APIClient().post(
         PLANS,
         {
-            'name': '龙岩 3 日', 'destination': '龙岩', 'start_date': '2026-10-01',
+            'name': '桂林 3 日', 'destination': '桂林', 'start_date': '2026-10-01',
             'items': [
-                {'item_type': 'food', 'name': '簸箕饭', 'estimate_cost': 15},
+                {'item_type': 'food', 'name': '米粉', 'estimate_cost': 15},
                 {'item_type': 'transport', 'name': '来回', 'estimate_cost': 600},
             ],
         },
@@ -296,7 +296,7 @@ def test_create_plan_with_destination_makes_one_stop():
     ).data
 
     assert len(data['stops']) == 1
-    assert data['stops'][0]['city_input'] == '龙岩'
+    assert data['stops'][0]['city_input'] == '桂林'
     assert len(data['stops'][0]['items']) == 2
     assert data['transfer_items'] == []  # 一条都不许漏到「路上」
     assert data['stops_total'] == 615.0
@@ -311,33 +311,33 @@ def test_create_plan_with_stops_builds_the_whole_route():
     data = APIClient().post(
         PLANS,
         {
-            'name': '闽粤沿海线', 'start_date': '2026-12-01',
+            'name': '西南环线', 'start_date': '2026-12-01',
             'stops': [
-                {'city': '泉州', 'days': 2},
-                {'city': '潮州'},
-                {'city': '广州', 'days': 1},
+                {'city': '成都', 'days': 2},
+                {'city': '昆明'},
+                {'city': '贵阳', 'days': 1},
             ],
             'items': [
-                {'item_type': 'food', 'name': '牛肉清汤粉', 'estimate_cost': 30, 'stop_index': 0},
+                {'item_type': 'food', 'name': '汤面', 'estimate_cost': 30, 'stop_index': 0},
                 {'item_type': 'food', 'name': '牛肉火锅', 'estimate_cost': 60, 'stop_index': 1},
-                {'item_type': 'transport', 'name': '宁德→泉州 高铁', 'estimate_cost': 120},
+                {'item_type': 'transport', 'name': '西安→成都 高铁', 'estimate_cost': 120},
             ],
         },
         format='json',
     ).data
 
-    assert [s['city_input'] for s in data['stops']] == ['泉州', '潮州', '广州']
+    assert [s['city_input'] for s in data['stops']] == ['成都', '昆明', '贵阳']
     assert [s['order'] for s in data['stops']] == [1, 2, 3]
     # 条目按 stop_index 落站，未给下标的进「路上」
     assert [len(s['items']) for s in data['stops']] == [1, 1, 0]
-    assert [i['name'] for i in data['transfer_items']] == ['宁德→泉州 高铁']
+    assert [i['name'] for i in data['transfer_items']] == ['西安→成都 高铁']
     # 三层恒等式
     assert data['stops_total'] == 90.0
     assert data['transfer_total'] == 120.0
     assert data['total_estimate'] == 210.0
     # 天数：全给了才是 3；`destination` 派生成末站
-    assert data['total_days'] is None  # 潮州没填天数 ⇒ 算不出来，不许当 0 加
-    assert data['destination'] == '广州'
+    assert data['total_days'] is None  # 昆明没填天数 ⇒ 算不出来，不许当 0 加
+    assert data['destination'] == '贵阳'
 
 
 @pytest.mark.django_db
@@ -345,12 +345,12 @@ def test_create_with_both_stops_and_destination_prefers_stops():
     """`destination` 已转只读派生：同时给时以 `stops` 为准，不许两边各建一站。"""
     data = APIClient().post(
         PLANS,
-        {'name': 'x', 'destination': '厦门', 'stops': [{'city': '泉州'}, {'city': '广州'}]},
+        {'name': 'x', 'destination': '桂林', 'stops': [{'city': '成都'}, {'city': '贵阳'}]},
         format='json',
     ).data
 
-    assert [s['city_input'] for s in data['stops']] == ['泉州', '广州']
-    assert data['destination'] == '广州'  # 不是提交的「厦门」
+    assert [s['city_input'] for s in data['stops']] == ['成都', '贵阳']
+    assert data['destination'] == '贵阳'  # 不是提交的「桂林」
 
 
 @pytest.mark.django_db
@@ -359,7 +359,7 @@ def test_create_rolls_back_plan_when_stop_is_invalid():
     before = TravelPlan.objects.count()
     resp = APIClient().post(
         PLANS,
-        {'name': '半截路线', 'stops': [{'city': '泉州'}, {'city': '  '}]},
+        {'name': '半截路线', 'stops': [{'city': '成都'}, {'city': '  '}]},
         format='json',
     )
 
@@ -374,7 +374,7 @@ def test_create_rejects_stop_index_out_of_range():
     resp = APIClient().post(
         PLANS,
         {
-            'name': 'x', 'stops': [{'city': '泉州'}],
+            'name': 'x', 'stops': [{'city': '成都'}],
             'items': [{'item_type': 'food', 'name': 'a', 'estimate_cost': 1, 'stop_index': 3}],
         },
         format='json',
@@ -387,10 +387,10 @@ def test_create_rejects_stop_index_out_of_range():
 def test_post_item_defaults_to_sole_stop():
     """单站计划里加条目不写 stop ⇒ 归那一站（显式传 null 才进「路上」）。"""
     plan = TravelPlan.objects.create(user_id=1, name='单站', destination='')
-    TravelPlanStop.objects.create(plan=plan, city='龙岩', order=1)
+    TravelPlanStop.objects.create(plan=plan, city='桂林', order=1)
 
     resp = APIClient().post(
-        f'{PLANS}{plan.pk}/items/', {'item_type': 'food', 'name': '簸箕饭', 'estimate_cost': 15},
+        f'{PLANS}{plan.pk}/items/', {'item_type': 'food', 'name': '米粉', 'estimate_cost': 15},
         format='json',
     )
     assert resp.status_code == 201
@@ -401,7 +401,7 @@ def test_post_item_defaults_to_sole_stop():
 def test_move_item_to_transfer_needs_explicit_null(route):
     """挪到路上必须**显式传 null**：少传一个键不能悄悄把条目从城市里摘走。"""
     plan, quanzhou, *_ = route
-    item = plan.items.get(name='开元寺')
+    item = plan.items.get(name='博物馆')
     url = f'{PLANS}{plan.pk}/items/{item.pk}/move/'
 
     assert APIClient().post(url, {}, format='json').status_code == 400
@@ -420,7 +420,7 @@ def test_move_rejects_stop_from_another_plan(route):
     plan, *_ = route
     other = _route('别的路线')
     foreign_stop = TravelPlanStop.objects.filter(plan=other[0]).first()
-    item = plan.items.get(name='开元寺')
+    item = plan.items.get(name='博物馆')
 
     resp = APIClient().post(
         f'{PLANS}{plan.pk}/items/{item.pk}/move/', {'stop': foreign_stop.pk}, format='json',
@@ -466,19 +466,19 @@ def test_unknown_item_key_is_rejected_not_ignored(route):
 def test_from_route_creates_ordered_stops():
     plan_data = APIClient().post(
         f'{PLANS}from-route/',
-        {'destinations': ['泉州', '潮州', '广州'], 'start_date': '2026-12-01'},
+        {'destinations': ['成都', '昆明', '贵阳'], 'start_date': '2026-12-01'},
         format='json',
     ).data
 
     stops = plan_data['stops']
-    assert [s['city_input'] for s in stops] == ['泉州', '潮州', '广州']
+    assert [s['city_input'] for s in stops] == ['成都', '昆明', '贵阳']
     assert [s['order'] for s in stops] == [1, 2, 3]
     # 推演阶段还不知道每站待几天 ⇒ null，不猜
     assert [s['days'] for s in stops] == [None, None, None]
     # 未选心愿时每站一条占位项，落在自己的站下
     assert all(len(s['items']) == 1 for s in stops)
     assert plan_data['total_days'] is None
-    assert plan_data['destination'] == '广州'
+    assert plan_data['destination'] == '贵阳'
 
 
 @pytest.mark.django_db
@@ -486,18 +486,18 @@ def test_from_route_attaches_wishes_to_their_stop():
     """心愿按自己的城市落站；对不上站的照样进计划（stop=null）并回给前端。"""
     from apps.travel.models import TravelWish
 
-    w1 = TravelWish.objects.create(user_id=1, name='面线糊', category='美食', province='福建省', city='泉州')
-    w2 = TravelWish.objects.create(user_id=1, name='不该出现的城市', category='景点', province='浙江省', city='杭州')
+    w1 = TravelWish.objects.create(user_id=1, name='小吃', category='美食', province='四川省', city='成都')
+    w2 = TravelWish.objects.create(user_id=1, name='不该出现的城市', category='景点', province='江苏省', city='无锡')
 
     data = APIClient().post(
         f'{PLANS}from-route/',
-        {'destinations': ['泉州', '广州'], 'wish_ids': [w1.id, w2.id]},
+        {'destinations': ['成都', '贵阳'], 'wish_ids': [w1.id, w2.id]},
         format='json',
     ).data
 
     by_city = {s['city_input']: s for s in data['stops']}
-    assert [i['name'] for i in by_city['泉州']['items']] == ['面线糊']
-    # 杭州不在路线里 ⇒ 不落站，但**不丢**：进 transfer_items，并显式回一句
+    assert [i['name'] for i in by_city['成都']['items']] == ['小吃']
+    # 无锡不在路线里 ⇒ 不落站，但**不丢**：进 transfer_items，并显式回一句
     assert [i['name'] for i in data['transfer_items']] == ['不该出现的城市']
     assert [u['name'] for u in data['unmatched_wishes']] == ['不该出现的城市']
 
@@ -508,6 +508,6 @@ def test_from_route_attaches_wishes_to_their_stop():
 @pytest.mark.django_db
 def test_route_preview_flags_unlocatable_city():
     rows = APIClient().post(
-        f'{PLANS}route-preview/', {'destinations': ['泉州', '不存在测试城']}, format='json',
+        f'{PLANS}route-preview/', {'destinations': ['成都', '不存在测试城']}, format='json',
     ).data['stations']
     assert [r['located'] for r in rows] == [True, False]

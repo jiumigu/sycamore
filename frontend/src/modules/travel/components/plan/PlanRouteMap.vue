@@ -7,7 +7,7 @@
         这条路线还没有站，先把城市排上再看地图
       </div>
       <div v-else-if="locatedStops.length === 0" class="map-empty">
-        没有一站能定位到坐标 —— 城市名改个常见写法（如「泉州」）试试
+        没有一站能定位到坐标 —— 城市名改个常见写法（如「成都」）试试
       </div>
       <div v-if="brokenText" class="map-warn">{{ brokenText }}</div>
       <div class="map-legend">
@@ -200,7 +200,7 @@ function buildOption(): echarts.EChartsOption {
         label: {
           show: true,
           // 🔴 点里只放**站序**，城市名与金额交给右侧站序表（同号的顺序一一对齐）。
-          //    试过「名称+金额」直接标在点上：相邻两站（泉州↔漳州）只隔 40 多像素，
+          //    试过「名称+金额」直接标在点上：相邻两站（成都↔重庆）只隔 40 多像素，
           //    横排、竖排都会压在一起，叠着的价格等于没写。数字只有一个字符，怎么排都不撞。
           position: 'inside' as const,
           formatter: (params: any) => String(params.data.order),

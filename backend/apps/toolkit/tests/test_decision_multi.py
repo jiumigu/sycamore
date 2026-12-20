@@ -18,7 +18,7 @@ TRACKERS_URL = '/api/toolkit/decision-trackers/'
 RECORDS_URL = '/api/toolkit/decision-records/'
 
 
-def _create(topic='离职第一个月做哪些项', lean_options=None, top_n=None):
+def _create(topic='调整期第一个月做哪些项', lean_options=None, top_n=None):
     payload = {
         'topic': topic,
         'start_date': (date.today() - timedelta(days=10)).isoformat(),

@@ -92,7 +92,7 @@
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="计划名称" required>
-              <el-input v-model="createForm.name" placeholder="如：闽粤沿海线" />
+              <el-input v-model="createForm.name" placeholder="如：西南环线" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -116,7 +116,7 @@
             <el-input
               v-model="s.city"
               size="small"
-              placeholder="城市，如：泉州"
+              placeholder="城市，如：成都"
               class="stop-city-input"
               @keyup.enter="addStopRow"
             />

@@ -10,7 +10,7 @@
 
 ② **备注键名对不上**（同一类错第二次）
    后端给 `extra.remarks`，前端 `ReadingCard` 读 `extra.note`
-   ⇒ 备注（「猫咪承诺的6000到账」）一次都没显示过。两个键名都「看着合理」。
+   ⇒ 备注（「他人承诺的款项到账」）一次都没显示过。两个键名都「看着合理」。
 
 ③ **汇总必须复用 `rollup_items`**（唯一实现）
    资产盘点页已经有一份汇总，这里再手写一遍求和 = 第二把尺子。
@@ -95,7 +95,7 @@ class TestBreakdownCarriesTheSnapshot:
         _snapshot([
             (_acct('支付宝'), 10000.0),
             (_acct('微信'), 300.0),
-        ], borrow=300.0, remarks='猫咪承诺的6000到账')
+        ], borrow=300.0, remarks='他人承诺的款项到账')
 
         r = compute_metric_reading(asset_metric, *_month_range())
         facts = _facts(r)
@@ -130,12 +130,12 @@ class TestBreakdownCarriesTheSnapshot:
         前端 `ReadingCard` 读 `extra.note`；写成 `remarks` / `notes`
         既不报错也不影响判定 —— 备注就是**永远不显示**。
         """
-        _snapshot([(_acct('支付宝'), 1.0)], remarks='猫咪承诺的6000到账')
+        _snapshot([(_acct('支付宝'), 1.0)], remarks='他人承诺的款项到账')
 
         r = compute_metric_reading(asset_metric, *_month_range())
         extra = r['breakdown'][0]['extra']
 
-        assert extra['note'] == '猫咪承诺的6000到账'
+        assert extra['note'] == '他人承诺的款项到账'
         assert 'remarks' not in extra
         assert 'notes' not in extra
 

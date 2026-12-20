@@ -7,7 +7,7 @@
         {{ stop.city_input }}
         <el-tooltip
           v-if="!stop.located"
-          content="城市名没在坐标表里找到，地图上不显示；改个常见写法（如「泉州」）试试"
+          content="城市名没在坐标表里找到，地图上不显示；改个常见写法（如「成都」）试试"
           placement="top"
         >
           <el-tag size="small" type="warning" effect="plain">未定位</el-tag>
@@ -40,7 +40,7 @@
 
     <!-- 行内编辑：只改「城市 + 待几天」 -->
     <div v-if="editing" class="stop-edit">
-      <el-input v-model="editForm.city" size="small" placeholder="城市，如：泉州" class="edit-city" />
+      <el-input v-model="editForm.city" size="small" placeholder="城市，如：成都" class="edit-city" />
       <el-input-number
         v-model="editForm.days"
         :min="0"
@@ -144,7 +144,7 @@ const saving = ref(false)
 const editForm = reactive<{ city: string; days: number | null }>({ city: '', days: null })
 
 function startEdit() {
-  // 🔴 回填用 `city_input`（用户填的原样），用 `city` 会把「泉州」改成「泉州市」
+  // 🔴 回填用 `city_input`（用户填的原样），用 `city` 会把「成都」改成「成都市」
   editForm.city = props.stop.city_input
   editForm.days = props.stop.days
   editing.value = true

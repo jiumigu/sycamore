@@ -100,7 +100,7 @@ class TestListAndMeta:
         """⑥ search 命中 value / tags / note（不只搜 title）。"""
         make(title='电费缴费账号', value='3701021990')
         make(title='张三', value='13800000001', tags='常用')
-        make(title='老家地址', value='福州市鼓楼区', note='门牌记在纸上')
+        make(title='老家地址', value='某市某区', note='门牌记在纸上')
         assert len(client.get(LIST_URL, {'search': '3701'}).data) == 1
         assert len(client.get(LIST_URL, {'search': '常用'}).data) == 1
         assert len(client.get(LIST_URL, {'search': '门牌'}).data) == 1

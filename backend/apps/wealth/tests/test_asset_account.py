@@ -208,7 +208,7 @@ class TestAccountApi:
     def test_over_long_code_is_rejected_with_chinese_hint(self):
         """映射码超长：既要拦住，也要说清是哪一格、怎么办。
 
-        2026-10-16 现场：21 个字符的 `accumulationfund_ning` 被拒，
+        2026-10-16 现场：21 个字符的 `accumulationfund_a` 被拒，
         后端回的是 DRF 默认英文 `Ensure this field has no more than
         20 characters.`，而前端那条链只认 `detail` ⇒ 字段级错误被吞成
         「保存失败」⇒ 用户只能来问「为什么失败」。
@@ -219,13 +219,13 @@ class TestAccountApi:
           ② 消息是中文、且带「映射码」三个字 —— 否则用户不知道指哪一格。
         """
         r = APIClient().post(ACC_URL, {
-            'name': '公积金福建', 'code': 'accumulationfund_ning',
+            'name': '公积金账户A', 'code': 'accumulationfund_account_a',
         }, format='json')
         assert r.status_code == 400
         msg = str(r.data['code'])
         assert '映射码' in msg
         assert 'Ensure this field' not in msg
-        assert not WealthAssetAccount.objects.filter(name='公积金福建').exists()
+        assert not WealthAssetAccount.objects.filter(name='公积金账户A').exists()
 
     def test_code_at_exactly_20_chars_is_accepted(self):
         """20 是闭区间上限 —— 边界不许写成「小于 20」"""
@@ -255,8 +255,8 @@ class TestAccountApi:
         """
         c = APIClient()
         rows = [
-            {'name': '公积金福建', 'institution': '宁德', 'code': 'accfund_fj'},
-            {'name': '公积金浙江', 'institution': '浙江', 'code': 'accfund_zj'},
+            {'name': '公积金账户A', 'institution': '机构A', 'code': 'accfund_a'},
+            {'name': '公积金账户B', 'institution': '机构B', 'code': 'accfund_b'},
         ]
         for row in rows:
             r = c.post(ACC_URL, {
@@ -606,7 +606,7 @@ class TestLegacyBackfill:
 #
 # 用户报的场景：新建一个公积金科目后，资产全景上「公积金」一栏恒显 ¥0.00。
 # 根因：资产位置的取数键用的是**旧表列名** `accumulationfund`，而新体系里
-# 科目 code 由用户自定（实测 `accfund_zj`）或为空 —— 那个键不存在
+# 科目 code 由用户自定（实测 `accfund_b`）或为空 —— 那个键不存在
 # ⇒ 前端读到 undefined ⇒ 显示 0，而且**全程不报错**
 # （`accounts.get(key, 0.0)`，缺键和真 0 长得一模一样）。
 # 影响面 5 处：汇总列 / 饼图 / 公积金占比 / 趋势线 / 快照历史列。
@@ -632,21 +632,21 @@ class TestProvidentFundAggregation:
 
     def test_two_provident_fund_accounts_are_merged(self):
         """两个省份的公积金账户 → 合并成一条，且**不以各自 code 重复出现**"""
-        zj = _acct(name='公积金浙江', code='accfund_zj', category='投资性',
+        zj = _acct(name='公积金账户B', code='accfund_b', category='投资性',
                    account_kind='公积金', is_liquid=False)
-        fj = _acct(name='公积金福建', code=None, category='投资性',
+        fj = _acct(name='公积金账户A', code=None, category='投资性',
                    account_kind='公积金', is_liquid=False)
         self._snapshot([(zj, 48810.2), (fj, 2500)])
 
         accounts = get_cashflow_overview()['accounts']
         assert accounts[PROVIDENT_FUND_ACCOUNT_KEY] == 51310.2
         # 🔴 不得同时留着 code 键 —— 那会让同一笔钱在两个键里各出现一次（双计）
-        assert 'accfund_zj' not in accounts
+        assert 'accfund_b' not in accounts
 
     def test_financial_assets_decompose_into_four(self):
         """金融资产 = 流动资金 + 非流动资金 + 公积金 + 应收借出（1 + 4 个拆解，不是五项并列）"""
         cash = _acct(name='现金', code='cash', account_kind='现金', is_liquid=True)
-        pf = _acct(name='公积金浙江', code='accfund_zj', category='投资性',
+        pf = _acct(name='公积金账户B', code='accfund_b', category='投资性',
                    account_kind='公积金', is_liquid=False)
         lend = _acct(name='借出款', code='lend', category='应收',
                      account_kind='其他', is_liquid=False)
@@ -666,14 +666,14 @@ class TestProvidentFundAggregation:
     def test_provident_fund_not_in_emergency_fund(self):
         """另一侧：公积金**绝不**进应急金分子 —— 它撑不了应急"""
         cash = _acct(name='现金', code='cash', account_kind='现金', is_liquid=True)
-        pf = _acct(name='公积金浙江', code='accfund_zj', category='投资性',
+        pf = _acct(name='公积金账户B', code='accfund_b', category='投资性',
                    account_kind='公积金', is_liquid=False)
         self._snapshot([(cash, 1000), (pf, 90000)])
         assert get_cashflow_overview()['health_metrics']['emergency_fund'] == 1000
 
     def test_provident_fund_ratio_shares_the_same_source(self):
         """公积金占比的分子与「公积金」那一栏**同源**（不许做第二把尺子）"""
-        pf = _acct(name='公积金浙江', code='accfund_zj', category='投资性',
+        pf = _acct(name='公积金账户B', code='accfund_b', category='投资性',
                    account_kind='公积金', is_liquid=False)
         self._snapshot([(pf, 4000)])
         ov = get_cashflow_overview()
@@ -752,9 +752,9 @@ class TestAssetDecomposition:
             (_acct(name='工商银行', code='gongbank', is_liquid=False), 30057.88),
             (_acct(name='中国银行', code='zhongbank', category='投资性', is_liquid=False), 76070.19),
             (_acct(name='农村信用社', code='nongbank'), 28.00),
-            (_acct(name='公积金福建', code=None, category='投资性',
+            (_acct(name='公积金账户A', code=None, category='投资性',
                    account_kind='公积金', is_liquid=False), 816.09),
-            (_acct(name='公积金浙江', code='accfund_zj', category='投资性',
+            (_acct(name='公积金账户B', code='accfund_b', category='投资性',
                    account_kind='公积金', is_liquid=False), 47994.09),
             (_acct(name='借出款', code='lend', category='应收',
                    account_kind='其他', is_liquid=False), 5000.00),
@@ -780,7 +780,7 @@ class TestAssetDecomposition:
         """
         cash = _acct(name='现金', code='cash', account_kind='现金')
         card = _acct(name='建设银行', code='jianbank', is_liquid=False)
-        pf = _acct(name='公积金浙江', code='accfund_zj', category='投资性',
+        pf = _acct(name='公积金账户B', code='accfund_b', category='投资性',
                    account_kind='公积金', is_liquid=False)
         lend = _acct(name='借出款', code='lend', category='应收',
                      account_kind='其他', is_liquid=False)
@@ -820,7 +820,7 @@ class TestAssetDecomposition:
 
     def test_provident_fund_never_counts_as_liquid(self):
         """公积金同理：只进「公积金」那一行，绝不同时出现在流动资金里（否则双计）"""
-        pf = _acct(name='公积金浙江', code=None, category='投资性',
+        pf = _acct(name='公积金账户B', code=None, category='投资性',
                    account_kind='公积金', is_liquid=True)
         self._snapshot([(pf, 4000)])
 

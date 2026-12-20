@@ -41,8 +41,8 @@ export function getYears() {
 /**
  * 阶段对照：各人生阶段的七维覆盖率（**跨年**，不带 year 参数）
  *
- * 🔴 不带 year：阶段可以跨自然年（「三年赎回期」2026-11 → 2029-09），
- *    按年切会把它劈成三段，而「赎回期 vs 谋生期」本来就不是同一年内的事。
+ * 🔴 不带 year：阶段可以跨自然年（长阶段可以跨自然年），
+ *    按年切会把它劈成三段，而「长阶段 vs 谋生期」本来就不是同一年内的事。
  */
 export function getStageCompare() {
   return request({ url: '/summary/stage_compare/', method: 'get' })

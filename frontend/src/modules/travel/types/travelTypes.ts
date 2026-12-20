@@ -14,13 +14,13 @@ export interface TravelRecord {
   longitude: number | null
 }
 
-/** 地级市热力项（name 为地级市名，如「温州市」「大理州」「喀什地区」） */
+/** 地级市热力项（name 为地级市名，如「苏州市」「大理州」「喀什地区」） */
 export interface HeatmapItem {
   name: string
   count: number
   /** 热力档位：偶尔 / 多次 / 频繁 / 深度游 */
   level: string
-  /** 计数来源明细：县级市/区县的到访会并入所属地级市（如福鼎市 → 宁德市） */
+  /** 计数来源明细：县级市/区县的到访会并入所属地级市（如昆山市 → 苏州市） */
   sources?: Array<{ city: string; count: number }>
 }
 
@@ -120,8 +120,8 @@ export interface TravelPlanStopCounts {
 /**
  * 路线上的一个站点。
  *
- * 🔴 `city` 是坐标表里的规范名（泉州 → 泉州市），`city_input` 才是用户填的原样。
- *    编辑表单回填必须用 `city_input`，用 `city` 会把「泉州」悄悄改成「泉州市」。
+ * 🔴 `city` 是坐标表里的规范名（成都 → 成都市），`city_input` 才是用户填的原样。
+ *    编辑表单回填必须用 `city_input`，用 `city` 会把「成都」悄悄改成「成都市」。
  * 🔴 `days = null` 是「还定不下来」，不是 0；0 是「路过不过夜」。
  * 🔴 `located = false` ⇒ 城市名没在坐标表里找到：照常列出来，但地图上不画
  *    （猜坐标会落到海里）。

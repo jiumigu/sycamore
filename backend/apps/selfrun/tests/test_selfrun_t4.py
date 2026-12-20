@@ -28,7 +28,7 @@ def client():
 def stage(client):
     today = timezone.localdate()
     resp = client.post(f'{URL}/stages/', {
-        'name': '离职后 · 建造期',
+        'name': '调整后 · 建造期',
         'start_date': str(today - dt.timedelta(days=today.weekday())),
         'metrics': [
             {'template_key': 'grow_hours'},

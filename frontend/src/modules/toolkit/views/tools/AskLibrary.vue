@@ -157,7 +157,7 @@
 
     <!-- 场景管理 -->
     <el-dialog v-model="sceneDialogVisible" title="🗂 业务场景管理" width="520px">
-      <p class="scene-tip">场景是问答档案的顶层容器：如「备考·网络」「工作·工艺」「写作」……每个场景下聚合相关主题与多轮对话。</p>
+      <p class="scene-tip">场景是问答档案的顶层容器：如「学习·网络」「工作·工艺」「写作」……每个场景下聚合相关主题与多轮对话。</p>
       <div class="scene-manager">
         <div v-for="s in scenes" :key="s.id" class="scene-row">
           <div class="scene-info">
@@ -183,7 +183,7 @@
     <el-dialog v-model="sceneFormVisible" :title="sceneForm.id ? '编辑场景' : '新建场景'" width="460px">
       <el-form :model="sceneForm" label-width="72px">
         <el-form-item label="场景名称" required>
-          <el-input v-model="sceneForm.name" placeholder="如：备考·网络 / 工作·工艺 / 写作" maxlength="100" />
+          <el-input v-model="sceneForm.name" placeholder="如：学习·网络 / 工作·工艺 / 写作" maxlength="100" />
         </el-form-item>
         <el-form-item label="场景说明">
           <el-input v-model="sceneForm.description" type="textarea" :rows="2" placeholder="选填：这个场景下主要记录什么" />
@@ -208,7 +208,7 @@
     >
       <el-form :model="topicForm" label-position="top" class="fast-form">
         <el-form-item label="业务场景" class="form-col">
-          <el-select v-model="topicForm.scene" clearable placeholder="选填；建议归档到场景（备考 / 工作 / 写作…），留空 = 未分类" style="width: 100%">
+          <el-select v-model="topicForm.scene" clearable placeholder="选填；建议归档到场景（学习 / 工作 / 写作…），留空 = 未分类" style="width: 100%">
             <el-option v-for="s in scenes" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
         </el-form-item>

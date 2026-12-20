@@ -1,6 +1,6 @@
 """日程视图的里程碑口径 —— 已放弃目标的里程碑，**只筛掉还没完成的**
 
-2026-10-26 实案：备考目标已放弃，但 `abandon` 明确「里程碑不动，不级联删子项」
+2026-10-26 实案：某目标已放弃，但 `abandon` 明确「里程碑不动，不级联删子项」
 （项目铁律），于是它名下 Day38–Day61 那批 pending 里程碑照旧排在日历上，
 十月看起来像还有 24 件事要做 —— 一件也不会做了。
 
@@ -52,7 +52,7 @@ def _titles(resp) -> list[str]:
 @pytest.mark.django_db
 def test_hides_only_unfinished_milestones_of_abandoned_goal(client):
     """放弃目标下：未完成的隐去，**已完成的留在历史日程**。"""
-    dead = _goal('已放弃的备考', 'abandoned')
+    dead = _goal('已放弃的目标', 'abandoned')
     alive = _goal('在做的写作', 'in-progress')
     _milestone(dead, 'Day38 案例专项', 1)
     _milestone(dead, 'Day39 已经做完的那一步', 2, status='completed')
@@ -74,7 +74,7 @@ def test_in_progress_milestone_of_abandoned_goal_also_hidden(client):
     🔴 别写成 `status='pending'`：进行中的里程碑同样是「还欠着的事」，
     漏掉它等于规则只说了一半。
     """
-    dead = _goal('已放弃的备考', 'abandoned')
+    dead = _goal('已放弃的目标', 'abandoned')
     _milestone(dead, 'Day38 待开始', 1, status='pending')
     _milestone(dead, 'Day39 进行中', 2, status='in-progress')
     _milestone(dead, 'Day40 已完成', 3, status='completed')
@@ -94,7 +94,7 @@ def test_without_flag_nothing_is_hidden(client):
     默认过滤会让「放弃一条目标」后它的子项在页面上凭空消失 ——
     数据还在库里、界面说没有，属最难查的那类错。
     """
-    dead = _goal('已放弃的备考', 'abandoned')
+    dead = _goal('已放弃的目标', 'abandoned')
     _milestone(dead, 'Day38 案例专项', 1)
 
     r = client.get(MILESTONES, {'target_date_year': 2026, 'target_date_month': 10})

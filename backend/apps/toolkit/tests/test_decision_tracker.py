@@ -126,11 +126,11 @@ def test_decide_then_archive_flow() -> None:
     """核心：decide 置已决策 + 决定日期；archive 置已归档 + 事后回看"""
     tracker = _create_tracker()
     resp = APIClient().post(f'{TRACKERS_URL}{tracker["id"]}/decide/',
-                            {'final_decision': '离职', 'decision_date': '2026-09-01'}, format='json')
+                            {'final_decision': '离开', 'decision_date': '2026-09-01'}, format='json')
     assert resp.status_code == 200
     t = DecisionTracker.objects.get(id=tracker['id'])
     assert t.status == '已决策'
-    assert t.final_decision == '离职'
+    assert t.final_decision == '离开'
     assert str(t.decision_date) == '2026-09-01'
 
     resp = APIClient().post(f'{TRACKERS_URL}{tracker["id"]}/archive/',

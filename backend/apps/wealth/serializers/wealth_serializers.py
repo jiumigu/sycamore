@@ -202,7 +202,7 @@ class BillSerializer(serializers.ModelSerializer):
             attrs['necessity'] = ''
             attrs['effect'] = ''
         # ⚠️ period_tag / exclude_from_period 不照搬 necessity 的清空逻辑：
-        #    收入侧同样需要标记（离职尾款 / 稿费等性质不同；不计入归属期对收入也成立）。
+        #    收入侧同样需要标记（一次性收入 / 稿费等性质不同；不计入归属期对收入也成立）。
         # 自动推导（窗口外）与人工修正在视图层/前端处理，序列化器仅透传
         return attrs
 

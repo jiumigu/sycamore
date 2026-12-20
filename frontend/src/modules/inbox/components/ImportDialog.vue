@@ -4,7 +4,7 @@
       <div class="import-hint">
         <p><strong>支持格式：</strong></p>
         <ul>
-          <li><strong>CSV</strong>：content / category / due_date / status / priority / tags 列（兼容 title、target_date、note 与中文列名）。category 写类别（待办/想法/学习…），备考阶段另写「阶段」列；两列都会进标签</li>
+          <li><strong>CSV</strong>：content / category / due_date / status / priority / tags 列（兼容 title、target_date、note 与中文列名）。category 写类别（待办/想法/学习…），阶段名另写「阶段」列；两列都会进标签</li>
           <li><strong>Markdown</strong>：任务列表 <code>- [ ] 任务名</code>，行尾 <code>(2026-09-01)</code> 识别为截止日期</li>
           <li><strong>纯文本</strong>：每行一个任务</li>
         </ul>
@@ -173,7 +173,7 @@ const parsePreview = async (file: File) => {
 
 const downloadTemplate = () => {
   const blob = new Blob(
-    ['content,category,due_date,status,priority,tags,阶段\n软件工程基础,学习,2026-08-25,待处理,高,备考,基础期\n'],
+    ['content,category,due_date,status,priority,tags,阶段\n示例任务,学习,2026-08-25,待处理,高,复习,基础期\n'],
     { type: 'text/csv' },
   )
   const url = URL.createObjectURL(blob)

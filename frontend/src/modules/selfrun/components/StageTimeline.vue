@@ -98,7 +98,7 @@
                   <span class="tl-child-days">{{ c.days_label }}</span>
                   <span class="tl-spacer" />
                   <!-- 🔴 子段也要按类型分流：子段可以是**运转型小阶段**
-                       （「三年赎回期 › 离职适应期」就是），它带着 KPI 和已归档周期。
+                       （「长阶段 › 子阶段」就是），它带着 KPI 和已归档周期。
                        给运转型一个「删」等于让它顺手删掉 9 条 KPI —— 而且不报错。
                        运转型小阶段去主视图改/收尾。 -->
                   <template v-if="c.stage_kind === 'record'">

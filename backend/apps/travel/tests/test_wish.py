@@ -14,7 +14,7 @@ def client():
     return APIClient()
 
 
-def _create_wish(client, name='中山陵', category='景点', city='南京', **extra):
+def _create_wish(client, name='示例景点', category='景点', city='苏州', **extra):
     payload = {'name': name, 'category': category, 'city': city, **extra}
     resp = client.post(WISHES_URL, payload, format='json')
     assert resp.status_code == 201, resp.data
@@ -25,7 +25,7 @@ def test_create_wish_ok(client, db):
     """创建心愿：默认状态想去、坐标自动解析（测试库预置一条坐标）"""
     from apps.toolkit.models import CityCoordinate
     CityCoordinate.objects.create(
-        name='中山陵', full_name='江苏省南京市中山陵', province='江苏',
+        name='示例景点', full_name='江苏省苏州市示例景点', province='江苏',
         lng=118.85, lat=32.06, city_type='景区',
     )
     data = _create_wish(client)
@@ -43,7 +43,7 @@ def test_create_wish_without_coord_falls_back(client, db):
 
 def test_wish_stats(client, db):
     """统计接口按状态/分类聚合"""
-    _create_wish(client, name='中山陵')
+    _create_wish(client, name='示例景点')
     _create_wish(client, name='蛋烘糕', category='美食', city='成都')
     resp = client.get(f'{WISHES_URL}stats/')
     assert resp.status_code == 200
@@ -99,7 +99,7 @@ def test_add_to_plan_honours_given_name_and_makes_one_stop(client, db):
 
 def test_add_to_existing_plan_and_duplicate_guard(client, db):
     """加入已有计划；重复加入同一计划被拒"""
-    plan = TravelPlan.objects.create(user_id=1, name='南京之旅', destination='南京')
+    plan = TravelPlan.objects.create(user_id=1, name='苏州之旅', destination='苏州')
     wish = _create_wish(client)
     resp = client.post(f"{WISHES_URL}{wish['id']}/add_to_plan/", {'plan_id': plan.id}, format='json')
     assert resp.status_code == 200
@@ -112,10 +112,10 @@ def test_add_to_existing_plan_and_duplicate_guard(client, db):
 
 def test_toggle_plan_item_syncs_wish(client, db):
     """计划子项打卡 ↔ 心愿状态联动（勾选→已打卡，取消→已列入计划）"""
-    plan = TravelPlan.objects.create(user_id=1, name='南京之旅', destination='南京')
+    plan = TravelPlan.objects.create(user_id=1, name='苏州之旅', destination='苏州')
     wish = _create_wish(client)
     item = TravelPlanItem.objects.create(
-        plan=plan, wish_id=wish['id'], item_type='scenic', name='中山陵',
+        plan=plan, wish_id=wish['id'], item_type='scenic', name='示例景点',
     )
 
     resp = client.post(f'{PLANS_URL}{plan.id}/toggle-item/', {'item_id': item.id}, format='json')
@@ -131,15 +131,15 @@ def test_toggle_plan_item_syncs_wish(client, db):
 
 def test_plan_items_replace_keeps_wish_link(client, db):
     """计划编辑整体替换 items 时，按 类型|名称 复原心愿关联；被移除的心愿回退想去"""
-    plan = TravelPlan.objects.create(user_id=1, name='南京之旅', destination='南京')
+    plan = TravelPlan.objects.create(user_id=1, name='苏州之旅', destination='苏州')
     wish = _create_wish(client)
     client.post(f"{WISHES_URL}{wish['id']}/add_to_plan/", {'plan_id': plan.id}, format='json')
     assert TravelWish.objects.get(id=wish['id']).status == '已列入计划'
 
     # 保留同名子项 → 关联复原
     payload = {
-        'name': '南京之旅', 'destination': '南京', 'status': '计划中',
-        'items': [{'item_type': 'scenic', 'name': '中山陵', 'estimate_cost': 100}],
+        'name': '苏州之旅', 'destination': '苏州', 'status': '计划中',
+        'items': [{'item_type': 'scenic', 'name': '示例景点', 'estimate_cost': 100}],
     }
     resp = client.put(f'{PLANS_URL}{plan.id}/', payload, format='json')
     assert resp.status_code == 200, resp.data
@@ -155,12 +155,12 @@ def test_plan_items_replace_keeps_wish_link(client, db):
 
 def test_wish_filter_by_status_and_category(client, db):
     """列表接口支持 状态/分类/搜索 过滤"""
-    _create_wish(client, name='中山陵')
+    _create_wish(client, name='示例景点')
     _create_wish(client, name='蛋烘糕', category='美食', city='成都')
     resp = client.get(WISHES_URL, {'category': '美食'})
     assert len(resp.data) == 1 and resp.data[0]['name'] == '蛋烘糕'
-    resp = client.get(WISHES_URL, {'search': '中山'})
-    assert len(resp.data) == 1 and resp.data[0]['name'] == '中山陵'
+    resp = client.get(WISHES_URL, {'search': '示例'})
+    assert len(resp.data) == 1 and resp.data[0]['name'] == '示例景点'
 
 
 def test_record_visit_with_details(client, db):

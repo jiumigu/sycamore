@@ -82,7 +82,7 @@ class TravelPlanStopReadSerializer(serializers.Serializer):
     🔴 这里只做「组装」，所有数字来自 `TravelPlanService`（`arrive_dates` /
        `subtotals` / `resolve_place`），本文件不重新定义任何口径。
 
-    - `city` = 坐标表里的规范名（「泉州」→「泉州市」），`city_input` = 用户填的原样；
+    - `city` = 坐标表里的规范名（「成都」→「成都市」），`city_input` = 用户填的原样；
     - `located=False` ⇒ 城市名没在坐标表里找到：照常列出来，但**不要画到地图上**
       （猜坐标就会落到海里）；
     - `days=null` ⇒ 「待定」，不是 0；`arrive_date` 随之算不出来（也给 `null`）。

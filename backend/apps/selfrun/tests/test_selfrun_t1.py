@@ -19,7 +19,7 @@ def client():
 
 def _payload(**over):
     base = {
-        'name': '离职后 · 建造期',
+        'name': '调整后 · 建造期',
         'start_date': str(timezone.localdate()),
         'note': '测试',
         'metrics': [

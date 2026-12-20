@@ -1,8 +1,8 @@
 """旅行计划「站点」层 —— 迁移搬迁、三层金额、顺序、到达日期
 
-背景（2026-11-11）：一条出行路线是「宁德 → 泉州 → 漳州 → 潮州 → 广州」这样**多个城市**，
+背景（2026-11-11）：一条出行路线是「西安 → 成都 → 重庆 → 昆明 → 贵阳」这样**多个城市**，
 而原来一个 `TravelPlan` 只装得下一个 `destination` 字符串、条目也平铺在计划下，
-于是「泉州这一站花多少」答不出来，路线顺序只能塞进 `notes` 由前端正则反解。
+于是「成都这一站花多少」答不出来，路线顺序只能塞进 `notes` 由前端正则反解。
 
 这组测试守四件事：
 1. **迁移无损**：老计划搬成「一站路线」后，条目一条不少、总额一分不差、可重复跑；
@@ -27,14 +27,14 @@ MIGRATION = importlib.import_module(
 )
 
 
-def _legacy_plan(name='出发龙岩3日游', destination='龙岩', start=date(2026, 10, 1)):
+def _legacy_plan(name='出发桂林3日游', destination='桂林', start=date(2026, 10, 1)):
     """造一条**迁移前形态**的计划：没有站点，条目平铺"""
     plan = TravelPlan.objects.create(
         user_id=1, name=name, destination=destination, start_date=start,
         total_estimate=Decimal('1305.00'),
     )
-    TravelPlanItem.objects.create(plan=plan, item_type='food', name='簸箕饭', estimate_cost=Decimal('15'))
-    TravelPlanItem.objects.create(plan=plan, item_type='food', name='牛肉清汤粉', estimate_cost=Decimal('30'))
+    TravelPlanItem.objects.create(plan=plan, item_type='food', name='米粉', estimate_cost=Decimal('15'))
+    TravelPlanItem.objects.create(plan=plan, item_type='food', name='汤面', estimate_cost=Decimal('30'))
     TravelPlanItem.objects.create(plan=plan, item_type='hotel', name='2晚', estimate_cost=Decimal('360'))
     TravelPlanItem.objects.create(plan=plan, item_type='transport', name='来回', estimate_cost=Decimal('600'))
     return plan
@@ -51,7 +51,7 @@ def test_backfill_makes_one_stop_and_attaches_every_item():
     stops = list(plan.stops.all())
     assert len(stops) == 1
     stop = stops[0]
-    assert (stop.city, stop.order, stop.province) == ('龙岩', 1, '')
+    assert (stop.city, stop.order, stop.province) == ('桂林', 1, '')
     # 🔴 天数未知就是 None，不猜 0（老数据里没有任何天数信息）
     assert stop.days is None
     # 条目一条不少，且全部属于这一站
@@ -105,17 +105,17 @@ def test_unbackfill_detaches_items_without_losing_them():
 def route(db):
     """一条 3 站路线 + 1 条城际交通"""
     plan = TravelPlan.objects.create(
-        user_id=1, name='闽粤沿海线', destination='', start_date=date(2026, 12, 1),
+        user_id=1, name='西南环线', destination='', start_date=date(2026, 12, 1),
         total_estimate=Decimal('0'),
     )
-    quanzhou = TravelPlanService.add_stop(plan, '泉州', province='福建省', days=2)
-    chaozhou = TravelPlanService.add_stop(plan, '潮州', province='广东省', days=1)
-    guangzhou = TravelPlanService.add_stop(plan, '广州', province='广东省', days=3)
-    TravelPlanItem.objects.create(plan=plan, stop=quanzhou, item_type='food', name='牛肉清汤粉', estimate_cost=Decimal('30'))
-    TravelPlanItem.objects.create(plan=plan, stop=quanzhou, item_type='scenic', name='开元寺', estimate_cost=Decimal('50'))
-    TravelPlanItem.objects.create(plan=plan, stop=chaozhou, item_type='food', name='牛肉丸', estimate_cost=Decimal('60'))
-    TravelPlanItem.objects.create(plan=plan, item_type='transport', name='宁德→泉州 高铁', estimate_cost=Decimal('120'))
-    TravelPlanItem.objects.create(plan=plan, item_type='transport', name='潮州→广州 高铁', estimate_cost=Decimal('180'))
+    quanzhou = TravelPlanService.add_stop(plan, '成都', province='四川省', days=2)
+    chaozhou = TravelPlanService.add_stop(plan, '昆明', province='云南省', days=1)
+    guangzhou = TravelPlanService.add_stop(plan, '贵阳', province='云南省', days=3)
+    TravelPlanItem.objects.create(plan=plan, stop=quanzhou, item_type='food', name='汤面', estimate_cost=Decimal('30'))
+    TravelPlanItem.objects.create(plan=plan, stop=quanzhou, item_type='scenic', name='博物馆', estimate_cost=Decimal('50'))
+    TravelPlanItem.objects.create(plan=plan, stop=chaozhou, item_type='food', name='小吃', estimate_cost=Decimal('60'))
+    TravelPlanItem.objects.create(plan=plan, item_type='transport', name='西安→成都 高铁', estimate_cost=Decimal('120'))
+    TravelPlanItem.objects.create(plan=plan, item_type='transport', name='昆明→贵阳 高铁', estimate_cost=Decimal('180'))
     # 走接口时由视图负责重算总额；这里直接写 ORM，必须自己补上这一步，
     # 否则 fixture 造出来的计划总额是 0，断言会把「测试造数漏了」当成「代码算错了」
     TravelPlanService.recalculate_total(plan)
@@ -137,7 +137,7 @@ def test_totals_identity_holds(route):
 
 @pytest.mark.django_db
 def test_transfer_items_never_leak_into_stop_subtotal(route):
-    """城际交通不计入任何城市 —— 否则「泉州花多少」会掺进宁德→泉州的车票。"""
+    """城际交通不计入任何城市 —— 否则「成都花多少」会掺进西安→成都的车票。"""
     plan, quanzhou, chaozhou, _ = route
     assert TravelPlanService.stop_subtotal(quanzhou) == Decimal('80.00')
     assert TravelPlanService.stop_subtotal(chaozhou) == Decimal('60.00')
@@ -158,12 +158,12 @@ def test_reorder_only_changes_order(route):
     plan, quanzhou, chaozhou, guangzhou = route
     TravelPlanService.reorder_stops(plan, [guangzhou.pk, quanzhou.pk, chaozhou.pk])
 
-    assert [s.city for s in plan.stops.order_by('order')] == ['广州', '泉州', '潮州']
+    assert [s.city for s in plan.stops.order_by('order')] == ['贵阳', '成都', '昆明']
     assert [s.order for s in plan.stops.order_by('order')] == [1, 2, 3]
     assert TravelPlanService.stop_subtotal(quanzhou) == Decimal('80.00')
     plan.refresh_from_db()
     assert plan.total_estimate == Decimal('440.00')
-    assert plan.destination == '潮州'
+    assert plan.destination == '昆明'
 
 
 @pytest.mark.django_db
@@ -177,7 +177,7 @@ def test_reorder_rejects_partial_list(route):
 @pytest.mark.django_db
 def test_add_stop_appends_at_end(route):
     plan, *_ = route
-    stop = TravelPlanService.add_stop(plan, '汕头', days=1)
+    stop = TravelPlanService.add_stop(plan, '重庆', days=1)
     assert stop.order == 4
 
 
@@ -242,13 +242,13 @@ def test_stop_payload_reports_located_and_subtotal(route):
     assert resp.status_code == 200
 
     rows = {row['city_input']: row for row in resp.data['stops']}
-    assert rows['泉州']['located'] is True
-    assert rows['泉州']['subtotal'] == 80.0
-    assert rows['泉州']['counts']['food'] == 1
-    assert rows['泉州']['counts']['scenic'] == 1
-    assert rows['泉州']['days'] == 2
-    # 规范名来自坐标表（「泉州」→「泉州市」），原样输入另存 city_input 不丢
-    assert rows['泉州']['city'] == '泉州市'
+    assert rows['成都']['located'] is True
+    assert rows['成都']['subtotal'] == 80.0
+    assert rows['成都']['counts']['food'] == 1
+    assert rows['成都']['counts']['scenic'] == 1
+    assert rows['成都']['days'] == 2
+    # 规范名来自坐标表（「成都」→「成都市」），原样输入另存 city_input 不丢
+    assert rows['成都']['city'] == '成都市'
 
 
 @pytest.mark.django_db
@@ -268,8 +268,8 @@ def test_unlocatable_city_is_flagged_not_dropped():
 @pytest.mark.django_db
 def test_destination_follows_last_stop():
     """`destination` 是派生的：加一站就跟着变，不许两处各说各的。"""
-    plan = TravelPlan.objects.create(user_id=1, name='测试', destination='宁德')
-    TravelPlanService.add_stop(plan, '泉州')
-    TravelPlanService.add_stop(plan, '潮州')
+    plan = TravelPlan.objects.create(user_id=1, name='测试', destination='西安')
+    TravelPlanService.add_stop(plan, '成都')
+    TravelPlanService.add_stop(plan, '昆明')
     plan.refresh_from_db()
-    assert plan.destination == '潮州'
+    assert plan.destination == '昆明'

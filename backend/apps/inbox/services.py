@@ -169,7 +169,7 @@ class InboxImportService:
     def _resolve_category(raw):
         """`category` 列 → `(类别 code, 阶段名)`。
 
-        🔴 旧模板把**备考阶段**（基础期/强化期）写在 category 列，真正类别被写死成
+        🔴 旧模板把**学习阶段**（基础期/强化期）写在 category 列，真正类别被写死成
            `study`（2026-11-09 修）。一条规则分流，不猜：
            值命中 `CATEGORY_CHOICES` 的 code 或中文标签 ⇒ 当类别；
            不命中 ⇒ 当阶段名（进 tags），类别落 `other`。
@@ -189,7 +189,7 @@ class InboxImportService:
 
         🔴 三处硬编码已拆（2026-11-09）：
            1. 类别不再写死 `study`，读行内 `category` / `类别` / `分类`，见 `_resolve_category`；
-           2. tags 不再无条件前缀「备考」，读行内 `tags` / `标签`；旧模板的 category 列
+           2. tags 不再无条件前缀阶段名，读行内 `tags` / `标签`；旧模板的 category 列
               （阶段名）由 `_resolve_category` 归入 tags；
            3. 缺标题、日期解析不了的行**不再 `continue` 静默吃掉** ⇒ 进 `skipped` 带行号。
               「成功 3 失败 2」说不出是哪两行，等于没报。

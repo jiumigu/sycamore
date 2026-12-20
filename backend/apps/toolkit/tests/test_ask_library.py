@@ -12,7 +12,7 @@ ANSWERS_URL = '/api/toolkit/ask-answers/'
 SCENES_URL = '/api/toolkit/ask-scenes/'
 
 
-def _create_scene(name: str = '备考·网络', description: str = '') -> dict:
+def _create_scene(name: str = '学习·网络', description: str = '') -> dict:
     resp = APIClient().post(SCENES_URL, {'name': name, 'description': description}, format='json')
     assert resp.status_code == 201, resp.data
     return resp.data
@@ -22,7 +22,7 @@ def _create_topic(question: str = '这份工作还值得继续吗', tags: list |
     payload = {
         'title': '',
         'question': question,
-        'background': '考虑年中是否离职',
+        'background': '考虑年中是否调整方向',
         'tags': tags or ['工作', '决策'],
     }
     if scene is not None:
@@ -131,7 +131,7 @@ def test_answer_verdict_update_and_filter_by_topic() -> None:
 @pytest.mark.django_db
 def test_scene_crud_and_topic_scene_filter() -> None:
     """场景 CRUD；主题挂场景；?scene= 按场景过滤、?scene=none 筛未分类"""
-    scene = _create_scene(name='备考·网络')
+    scene = _create_scene(name='学习·网络')
     other = _create_scene(name='工作')
     t1 = _create_topic(question='CIDR 怎么划', scene=scene['id'])
     _create_topic(question='无场景主题')
@@ -139,10 +139,10 @@ def test_scene_crud_and_topic_scene_filter() -> None:
     # 场景列表 topic_count 注解
     listed = c.get(SCENES_URL).data['results']
     by_name = {s['name']: s['topic_count'] for s in listed}
-    assert by_name == {'备考·网络': 1, '工作': 0}
+    assert by_name == {'学习·网络': 1, '工作': 0}
     # 主题带 scene / scene_name 回显
     detail = c.get(f"{TOPICS_URL}{t1['id']}/").data
-    assert detail['scene'] == scene['id'] and detail['scene_name'] == '备考·网络'
+    assert detail['scene'] == scene['id'] and detail['scene_name'] == '学习·网络'
     # 过滤
     assert c.get(TOPICS_URL, {'scene': scene['id']}).data['count'] == 1
     assert c.get(TOPICS_URL, {'scene': other['id']}).data['count'] == 0
@@ -199,7 +199,7 @@ def test_scene_delete_leaves_topic_but_followups_deleted_with_topic() -> None:
 @pytest.mark.django_db
 def test_has_accepted_filter() -> None:
     """?has_accepted=1 只返回含 ✅采纳 回答的主题，可与场景过滤叠加"""
-    sc = _create_scene(name='备考·网络')
+    sc = _create_scene(name='学习·网络')
     t1 = _create_topic(question='CIDR 是什么', scene=sc['id'])
     t2 = _create_topic(question='无采纳的问题', scene=sc['id'])
     _add_answer(t1['id'], ai='WorkBuddy', answer='采纳版', verdict='采纳')
@@ -215,7 +215,7 @@ def test_has_accepted_filter() -> None:
 @pytest.mark.django_db
 def test_accepted_summary_aggregation() -> None:
     """summary 汇总某场景全部 ✅采纳 回答（含追问采纳），不含备用/未标记；场景过滤生效"""
-    sc = _create_scene(name='备考·网络')
+    sc = _create_scene(name='学习·网络')
     other = _create_scene(name='写作')
     t1 = _create_topic(question='CIDR 怎么划', scene=sc['id'])
     root = _add_answer(t1['id'], ai='WorkBuddy', answer='用前缀长度表达', verdict='采纳')
@@ -228,7 +228,7 @@ def test_accepted_summary_aggregation() -> None:
     c = APIClient()
     s1 = c.get(f"{TOPICS_URL}summary/?scene={sc['id']}").data['topics']
     assert len(s1) == 1
-    assert s1[0]['scene_name'] == '备考·网络'
+    assert s1[0]['scene_name'] == '学习·网络'
     assert [a['answer'] for a in s1[0]['accepted']] == ['用前缀长度表达', '62 台']  # 按时间升序且不含备用
     assert s1[0]['accepted'][1]['question'] == '/26 几台主机？'
     assert s1[0]['accepted'][0]['question'] == ''  # 首轮无 question
@@ -335,10 +335,10 @@ def test_next_conclusion_prefers_note_and_marks_source() -> None:
 def test_next_conclusion_falls_back_to_answer_snippet() -> None:
     """只有采纳、没写备注 → 退回用回答片段，来源标 'answer'（不能给出空结论）"""
     t = _create_topic()
-    a = _add_answer(t['id'], ai='DeepSeek', verdict='采纳', answer='先离职，再重建结构')
+    a = _add_answer(t['id'], ai='DeepSeek', verdict='采纳', answer='先停下，再重建结构')
     got = APIClient().get(f'{TOPICS_URL}next-conclusion/').data
     assert got['id'] == a['id']
-    assert got['conclusion'] == '先离职，再重建结构'
+    assert got['conclusion'] == '先停下，再重建结构'
     assert got['conclusion_source'] == 'answer'
     assert got['verdict'] == '采纳'
 

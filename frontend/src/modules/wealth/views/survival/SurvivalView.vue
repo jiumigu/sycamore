@@ -427,7 +427,7 @@ function goBack() {
 }
 
 /** 页头副标题 —— 一次性的图例，收进标题旁的 ⓘ（见模板注释） */
-const PAGE_SUBTITLE = '物资 = 项目资源 · 生存时长 = 项目周期 · 三年赎回期 = 里程碑'
+const PAGE_SUBTITLE = '物资 = 项目资源 · 生存时长 = 项目周期 · 长阶段 = 里程碑'
 
 const analysis = computed(() => store.analysis)
 const overallExpected = computed(() => analysis.value?.overall.expected ?? null)
@@ -632,7 +632,7 @@ const coverageText = computed(() => {
   const coverage = analysis.value?.coverage
   if (!coverage) return ''
   if (coverage.pct !== null && coverage.pct !== undefined) {
-    return `三年赎回期剩余 ${coverage.remaining_days} 天 · 覆盖率 ${coverage.pct}%`
+    return `长阶段剩余 ${coverage.remaining_days} 天 · 覆盖率 ${coverage.pct}%`
   }
   return coverage.reason ? `三年覆盖率：${coverage.reason}` : ''
 })

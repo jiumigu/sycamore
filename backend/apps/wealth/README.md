@@ -663,7 +663,7 @@ POST   /api/wealth/survival/essentials/seed/             写入基准清单（�
 列表端点均 `pagination_class = None`（裸数组）—— 六个：categories / units / items / recipes / essentials / combos。
 
 🔴 **生存覆盖率的分母窗口读自我运转长阶段**（v3.64.20）：`survival_service._stage_window()`
-只读 `selfrun.get_open_long_stage()` 的起止日（「三年赎回期」不再是独立模块，它就是那个长阶段），
+只读 `selfrun.get_open_long_stage()` 的起止日（「长阶段」不再是独立模块，它就是那个长阶段），
 取不到返回 `(None, None)` ⇒ `coverage_pct` 输出「窗口未配置」。**不兜默认窗口** ——
 兜一个会让覆盖率凭空有个看起来合理的分母。旧名 `_redemption_window` 已改掉，留着会让人以为还有赎回期表。
 

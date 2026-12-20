@@ -67,15 +67,15 @@ class TestComputeOneLiners:
         assert data['summary']['days_total'] == 2
 
     def test_keyword_does_not_change_denominator(self):
-        _row(date(2026, 11, 1), '当初为什么要离职')
-        _row(date(2026, 11, 2), '榴莲很好吃')
+        _row(date(2026, 11, 1), '当初为什么做这个决定')
+        _row(date(2026, 11, 2), '那顿饭很好吃')
         _row(date(2026, 11, 3), None)
 
-        data = compute_one_liners(keyword='离职')
+        data = compute_one_liners(keyword='决定')
         assert data['summary']['days_with_liner'] == 1
         assert data['summary']['days_total'] == 3
-        assert data['summary']['keyword'] == '离职'
-        assert data['items'][0]['one_liner'] == '当初为什么要离职'
+        assert data['summary']['keyword'] == '决定'
+        assert data['items'][0]['one_liner'] == '当初为什么做这个决定'
 
     def test_keyword_is_case_insensitive(self):
         _row(date(2026, 11, 1), '第一次用 Django')

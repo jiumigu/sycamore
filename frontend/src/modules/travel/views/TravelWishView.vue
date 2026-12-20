@@ -142,7 +142,7 @@
     <el-dialog v-model="editVisible" :title="editingId ? '编辑心愿' : '新增心愿'" width="460px">
       <el-form label-width="70px">
         <el-form-item label="名称">
-          <el-input v-model="editForm.name" placeholder="如：中山陵 / 蛋烘糕" maxlength="200" />
+          <el-input v-model="editForm.name" placeholder="如：示例景点 / 蛋烘糕" maxlength="200" />
         </el-form-item>
         <el-form-item label="分类">
           <el-select v-model="editForm.category" style="width: 100%">

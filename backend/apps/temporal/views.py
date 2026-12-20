@@ -1078,7 +1078,7 @@ class OneDayPageViewSet(viewsets.ModelViewSet):
     def one_liners(self, request):
         """一句话回顾：每天的 `remark`（「一句话记录今天」）按天倒序。
 
-        `?year=2026` 只看该年，`?q=离职` 按句子内容筛。参数错就报 400，
+        `?year=2026` 只看该年，`?q=关键词` 按句子内容筛。参数错就报 400，
         不做「猜一个年份继续跑」—— 那会返回一份看起来正常的空列表。
         """
         raw_year = (request.query_params.get('year') or '').strip()

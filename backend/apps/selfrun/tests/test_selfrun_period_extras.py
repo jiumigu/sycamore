@@ -576,7 +576,7 @@ def test_outcomes_works_are_half_open_on_the_right():
 def test_outcomes_sugar_only_counts_order_type():
     """只收`秩序型`；其余类型不进，未标类型单列成 `untyped_count`（不静默消失）。"""
     _sugar('办完宽带', WEEK_START + dt.timedelta(days=1))
-    _sugar('吃了大榴莲', WEEK_START + dt.timedelta(days=1), joy_type='感官型')
+    _sugar('吃了顿大餐', WEEK_START + dt.timedelta(days=1), joy_type='感官型')
     _sugar('没标类型的一件', WEEK_START + dt.timedelta(days=2), joy_type='')
 
     out = services.compute_period_extras('weekly', WEEK_START, WEEK_END)['outcomes']
@@ -614,8 +614,8 @@ def test_outcomes_inbox_done_enters_but_processed_does_not():
 def test_outcomes_merges_same_title_across_inbox_and_sugar():
     """同一件事两处都记过 ⇒ 只出一行，来源标 `both`（不许数两遍）。"""
     at = timezone.make_aware(dt.datetime.combine(WEEK_START + dt.timedelta(days=2), dt.time(10, 0)))
-    _inbox('去福州参加系统分析师考试', at, status='done')
-    _sugar('完成：去福州参加系统分析师考试', WEEK_START + dt.timedelta(days=2))
+    _inbox('去某市参加考试', at, status='done')
+    _sugar('完成：去某市参加考试', WEEK_START + dt.timedelta(days=2))
 
     out = services.compute_period_extras('weekly', WEEK_START, WEEK_END)['outcomes']
 

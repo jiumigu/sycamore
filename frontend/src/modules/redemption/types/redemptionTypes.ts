@@ -1,4 +1,4 @@
-/** 三年赎回期 · 前端类型定义 */
+/** 长阶段 · 前端类型定义 */
 
 export interface RedemptionConfig {
   id: number
