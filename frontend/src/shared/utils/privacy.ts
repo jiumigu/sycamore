@@ -6,7 +6,7 @@
  * 与不方便取 store 的场景（如 el-table 的 formatter）调用。
  *
  * 统一口径（此前有三份并行实现、规则互不相同，已收敛到本文件）：
- *   人名  保留首字：吴琦 → 吴**
+ *   人名  保留首字：张三 → 吴**
  *   地点  保留首字：福州鼓楼区 → 福***
  *   文本  保留首字：大学社团活动 → 大***
  *   整段  ***（备注、付出、标签等）
@@ -42,7 +42,7 @@ function plainAmount(value: number | string | null | undefined): string {
   return num.toLocaleString('zh-CN')
 }
 
-/** 人名脱敏：吴琦 → 吴** */
+/** 人名脱敏：张三 → 吴** */
 export function maskName(value: string | null | undefined, enabled: boolean): string {
   return maskHead(value, enabled, MASK_NAME)
 }

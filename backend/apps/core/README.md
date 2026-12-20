@@ -233,7 +233,7 @@ cd backend && ../.venv/bin/python manage.py audit_comments --verbose  # 列全�
 
 | 函数 | 规则 | 示例 |
 |------|------|------|
-| `maskName` | 首字 + `*` | 吴琦 → 吴\* |
+| `maskName` | 首字 + `*` | 张三 → 吴\* |
 | `maskAmount` | 固定掩码 | ¥50,000 → ¥\*,***.** |
 | `maskAmountByType` | 仅收入脱敏，支出不脱敏 | 收入→¥\*,***.** / 支出→¥50,000.00 |
 | `maskLocation` | 前2字 + `***` | 杭州市西湖区 → 杭州\*\*\* |
