@@ -16,10 +16,10 @@ class GoalProgressService:
            2. 自己没里程碑、有子目标 → 进度 = 子目标平均进度
            3. 都没有 → 0
 
-           之前反过来「有子目标就先取子目标平均」，导致「一月一城」自己有 6 个
-           里程碑只完成 1 个（16%），却因为下面挂着一个 100% 的子目标
-           「26年旅行计划」被显示成 100% 并自动标成已完成。自己的里程碑才是
-           自己干的事，子目标只是拆解，不能顶替自身进度。
+           之前反过来「有子目标就先取子目标平均」，导致自己有 6 个里程碑、
+           只完成 1 个（16%）的父目标，被挂在下面的 100% 子目标顶成 100%
+           并自动标成已完成。自己的里程碑才是自己干的事，子目标只是拆解，
+           不能顶替自身进度。
 
         🔴 无论自己走哪条口径，算完都要向上冒泡到父目标。
         """
@@ -28,7 +28,7 @@ class GoalProgressService:
             return
         subs = goal.sub_goals.exclude(status='archived').exclude(status='abandoned')
         # 2026-12-20：先判「自身有没有里程碑」——自己的事优先。
-        # 旧逻辑先看子目标，导致 1/6 的「一月一城」被 100% 的子目标顶成 100%。
+        # 旧逻辑先看子目标，导致 1/6 的父目标被 100% 的子目标顶成 100%。
         if goal.milestones.exists():
             milestone_progress = GoalProgressService._milestone_progress(goal)
             goal.progress_percentage = min(milestone_progress, 100)

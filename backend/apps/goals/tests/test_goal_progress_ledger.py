@@ -1,7 +1,7 @@
 """手填进度 vs 账本进度：来源标注 + 对照值
 
 🔴 第八轮审计 P0-3：`goals_goal.progress_percentage` 是手填字段，但界面上
-   看起来像算出来的。一月一城手填 62% / 实际 18 城，读书计划手填 0% / 实际 8 本。
+   看起来像算出来的（例如父目标手填 62% / 实际只完成 50%，子目标手填 0% / 实际已做 8 项）。
    ⇒ 接口必须同时给「来源」和「账本对照值」，否则人只会相信更乐观的那个（§114.3）。
 """
 import datetime as dt
@@ -75,9 +75,9 @@ def test_ledger_progress_averages_sub_goals():
 
 @pytest.mark.django_db
 def test_api_exposes_progress_source_and_ledger():
-    goal = _goal(title='一月一城【100 座城市】', progress_percentage=62)
-    Milestone.objects.create(goal=goal, title='第 1 座', status='completed')
-    Milestone.objects.create(goal=goal, title='第 2 座', status='pending')
+    goal = _goal(title='父目标', progress_percentage=62)
+    Milestone.objects.create(goal=goal, title='里程碑一', status='completed')
+    Milestone.objects.create(goal=goal, title='里程碑二', status='pending')
 
     resp = APIClient().get(GOALS_URL)
     rows = resp.data.get('results') if isinstance(resp.data, dict) else resp.data

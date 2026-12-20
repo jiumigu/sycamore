@@ -37,9 +37,9 @@ def _goal(**kw):
 
 @pytest.mark.django_db
 def test_completing_leaf_milestone_bubbles_to_parent():
-    parent = _goal(title='一月一城', progress_percentage=85)
-    child = _goal(title='26年旅行计划', parent_goal=parent)
-    m = Milestone.objects.create(goal=child, title='打卡霞浦', status='pending')
+    parent = _goal(title='父目标', progress_percentage=85)
+    child = _goal(title='子目标', parent_goal=parent)
+    m = Milestone.objects.create(goal=child, title='里程碑一', status='pending')
 
     from apps.goals.services import GoalProgressService
 
@@ -80,7 +80,7 @@ def test_parent_still_averages_sub_goals_after_bubbling():
 @pytest.mark.django_db
 def test_milestone_patch_response_carries_ledger_progress():
     goal = _goal(title='关键事项', progress_percentage=33)
-    m = Milestone.objects.create(goal=goal, title='2月离职搬家', status='pending')
+    m = Milestone.objects.create(goal=goal, title='里程碑一', status='pending')
 
     r = APIClient().patch(
         f'/api/goals/milestones/{m.id}/',
@@ -96,7 +96,7 @@ def test_milestone_patch_response_carries_ledger_progress():
 @pytest.mark.django_db
 def test_toggle_milestone_response_carries_ledger_progress():
     goal = _goal(title='关键事项', progress_percentage=33)
-    m = Milestone.objects.create(goal=goal, title='2月离职搬家', status='pending')
+    m = Milestone.objects.create(goal=goal, title='里程碑一', status='pending')
 
     r = APIClient().post(
         f'/api/goals/goals/{goal.id}/toggle_milestone/',
@@ -111,15 +111,15 @@ def test_toggle_milestone_response_carries_ledger_progress():
 def test_parent_with_own_milestones_uses_own_rate_not_sub_average():
     """自己有里程碑时按自己的完成率算 —— 子目标 100% 不能把父目标顶成 100%。
 
-    2026-12-20 实例：「一月一城」自己有 6 个里程碑只完成 1 个，
+    2026-12-20 实例：「父目标」自己有 6 个里程碑只完成 1 个，
     因挂着一个 100% 的子目标被显示 100% 且自动标成已完成。
     """
-    parent = _goal(title='一月一城', progress_percentage=0)
+    parent = _goal(title='父目标', progress_percentage=0)
     for i in range(6):
         Milestone.objects.create(
             goal=parent, title=f'm{i}', status='completed' if i == 0 else 'pending'
         )
-    _goal(title='26年旅行计划', parent_goal=parent, progress_percentage=100, status='completed')
+    _goal(title='子目标', parent_goal=parent, progress_percentage=100, status='completed')
 
     from apps.goals.services import GoalProgressService
 
@@ -187,7 +187,7 @@ def test_goal_detail_exposes_ledger_progress():
 
 @pytest.mark.django_db
 def test_sync_command_dry_run_does_not_write():
-    goal = _goal(title='2026年关键事项', progress_percentage=33)
+    goal = _goal(title='测试目标', progress_percentage=33)
     Milestone.objects.create(goal=goal, title='a', status='completed')
     Milestone.objects.create(goal=goal, title='b', status='pending')
 
@@ -199,12 +199,12 @@ def test_sync_command_dry_run_does_not_write():
 
 @pytest.mark.django_db
 def test_sync_command_applies_ledger_progress():
-    goal = _goal(title='2026年关键事项', progress_percentage=33)
+    goal = _goal(title='测试目标', progress_percentage=33)
     Milestone.objects.create(goal=goal, title='a', status='completed')
     Milestone.objects.create(goal=goal, title='b', status='pending')
 
-    parent = _goal(title='一月一城', progress_percentage=85)
-    child = _goal(title='26年旅行计划', parent_goal=parent, progress_percentage=100, status='completed')
+    parent = _goal(title='父目标', progress_percentage=85)
+    child = _goal(title='子目标', parent_goal=parent, progress_percentage=100, status='completed')
 
     call_command('sync_goal_progress', verbosity=0)
 
