@@ -21,22 +21,31 @@
           {{ col.formatter(row[col.prop], row) }}
         </template>
       </el-table-column>
-      <template v-if="!data.length && !loading">
-        <div class="empty-tip">该日暂无记录</div>
+      <!-- ⚠️ 必须用 el-table 的 #empty 插槽：裸写 <template v-if> 会被当成默认列插槽，
+           空态照旧显示 Element Plus 自带的「暂无数据」，自定义文案永远不出现（v3.69.9 实测） -->
+      <template #empty>
+        <div v-if="!loading" class="empty-tip">{{ emptyText }}</div>
       </template>
     </el-table>
+    <!-- 可选扩展区（v3.69.11）：日记流的「单日明细 / 去年今日」在表格下方展示当天全文；
+         其它模块（健康 / 财富等）不传这个插槽就与原来一模一样 -->
+    <slot name="extra" />
   </el-dialog>
 </template>
 
 <script setup lang="ts">
-defineProps<{
+withDefaults(defineProps<{
   visible: boolean
   title: string
   data: any[]
   columns: Array<{ prop: string; label: string; width?: number; minWidth?: number; align?: 'left' | 'right' | 'center'; formatter?: (v: any, row: any) => string }>
   loading?: boolean
   summary?: string
-}>()
+  /** 空态文案：不同入口说清「哪一天」没记录（如去年今日） */
+  emptyText?: string
+}>(), {
+  emptyText: '该日暂无记录',
+})
 
 defineEmits<{
   'update:visible': [boolean]

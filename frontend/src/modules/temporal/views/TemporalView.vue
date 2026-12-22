@@ -10,6 +10,9 @@
         <el-button @click="$router.push('/temporal/oneday/one-liners')">
           💬 一句话回顾
         </el-button>
+        <el-button :loading="lastYearLoading" @click="openLastYearToday">
+          🕰 去年今日
+        </el-button>
         <el-button @click="handleRefresh">
           <el-icon><Refresh /></el-icon>
           刷新
@@ -386,11 +389,29 @@
   </div>
     <DailyDetailDialog
       v-model:visible="detailVisible"
-      :title="`${detailDate} 日记`"
+      :title="detailTitle"
       :data="detailItems"
       :columns="detailColumns"
       :loading="detailLoading"
-    />
+      :empty-text="detailEmptyText"
+    >
+      <!-- 当天写的全部内容（v3.69.11）：热图点格与「去年今日」共用；取不到正文单独说，不混成「没记录」 -->
+      <template #extra>
+        <div v-if="detailItems.length" class="detail-journal">
+          <div class="journal-title">当天写的全部内容</div>
+          <div v-loading="detailJournalLoading" class="journal-body">
+            <div v-if="detailJournalError" class="journal-error">{{ detailJournalError }}</div>
+            <MarkdownText
+              v-else-if="detailJournalContent"
+              :text="detailJournalContent"
+              mode="markdown"
+              class="journal-content"
+            />
+            <div v-else-if="!detailJournalLoading" class="journal-empty">这一天还没写正文</div>
+          </div>
+        </div>
+      </template>
+    </DailyDetailDialog>
 </template>
 
 <script setup lang="ts">
@@ -406,11 +427,13 @@ import { OTYPE_OPTIONS } from '../types/temporalTypes'
 import { getYearlyHeatmap } from '../api/temporalApi'
 import ContributionGraph from '@/shared/components/ContributionGraph.vue'
 import DailyDetailDialog from '@/shared/components/DailyDetailDialog.vue'
-import { getOnedayDailyDetail } from '@/modules/temporal/api/temporalApi'
+import MarkdownText from '@/shared/components/MarkdownText.vue'
+import { getDayJournal, getLastYearToday, getOnedayDailyDetail } from '@/modules/temporal/api/temporalApi'
 import type { OneDayPage } from '../types/temporalTypes'
 import LogseqViewer from '../components/LogseqViewer.vue'
 import { getPresetByType } from '@/shared/api/coreApi'
 import { todayLocal } from '@/shared/utils/datetime'
+import { apiErrorText } from '@/shared/utils/apiError'
 // 「值得留」标签 → 作品库的「待提炼」（v3.62.0）。四个入口同一个模式：**前端串联**。
 // ⚠️ 标签选项**不在这里写死** —— 它是 core 的预设表里的一项（迁移 seed 的），
 //    这样用户在「系统预设」页也看得到、也删得掉（界面枚举随接口下发）。
@@ -778,32 +801,92 @@ onMounted(() => {
   loadPresetTags()
 })
 
-// ─── 贡献图点击查看当日日记 ───
+// ─── 单日日记明细（热图点格 / 页头「去年今日」共用同一个弹窗）───
 const detailVisible = ref(false)
-const detailDate = ref('')
+const detailTitle = ref('')
+const detailEmptyText = ref<string | undefined>(undefined)
 const detailItems = ref<any[]>([])
 const detailLoading = ref(false)
+const lastYearLoading = ref(false)
+// 弹窗下半截的「当天写的全部内容」（v3.69.11）：按弹窗当前日期另取，与条目表互不阻塞
+const detailDate = ref('')
+const detailJournalContent = ref('')
+const detailJournalLoading = ref(false)
+const detailJournalError = ref('')
+const otypeLabel = (v: string) => OTYPE_OPTIONS.find(o => o.value === v)?.label ?? v
 const detailColumns = [
   { prop: 'title', label: '主题', minWidth: 200 },
-  { prop: 'otype', label: '类型', width: 100 },
+  { prop: 'otype', label: '类型', width: 100, formatter: (v: string) => otypeLabel(v) },
   { prop: 'total', label: '总字数', width: 100, align: 'right' as const },
   { prop: 'flag', label: '标签', minWidth: 100 },
   { prop: 'remark', label: '一句话', minWidth: 180 },
 ]
 
+/** 取当天全文并渲染进弹窗；`detailDate` 变了就丢弃旧响应（快速换日期不串台） */
+async function loadDetailJournal(day: string) {
+  detailJournalContent.value = ''
+  detailJournalError.value = ''
+  detailJournalLoading.value = true
+  try {
+    const res = await getDayJournal({ date: day })
+    if (detailDate.value !== day) return
+    detailJournalContent.value = res.data.content || ''
+  } catch (err) {
+    if (detailDate.value !== day) return
+    detailJournalError.value = apiErrorText(err, '读取当天正文失败')
+  } finally {
+    if (detailDate.value === day) detailJournalLoading.value = false
+  }
+}
+
 async function onCellClick(date: string) {
   detailDate.value = date
+  detailTitle.value = `${date} 日记`
+  detailEmptyText.value = undefined
   detailVisible.value = true
   detailItems.value = []
+  detailJournalContent.value = ''
+  detailJournalError.value = ''
   detailLoading.value = true
   try {
     const res = await getOnedayDailyDetail({ date })
+    if (detailDate.value !== date) return
     const data: any = res.data
-    detailItems.value = data.items || []
+    const items = data.items || []
+    detailItems.value = items
+    if (items.length) loadDetailJournal(date)
   } catch {
-    ElMessage.error('获取明细失败')
+    if (detailDate.value === date) ElMessage.error('获取明细失败')
   } finally {
-    detailLoading.value = false
+    if (detailDate.value === date) detailLoading.value = false
+  }
+}
+
+/**
+ * 页头「去年今日」：去年同月同日的日记条目。
+ *
+ * 🔴 目标日期由后端给（闰日落到去年 2-28），前端不推算、也不传日期；
+ * 🔴 先等接口回来再开弹窗 —— 请求失败只报错、**不**开一个「没有记录」，
+ *    否则「取不到」会被伪装成「去年今天没写」。
+ */
+async function openLastYearToday() {
+  lastYearLoading.value = true
+  try {
+    const res = await getLastYearToday()
+    const data: any = res.data
+    detailDate.value = data.date
+    detailTitle.value = `去年今日 · ${data.date} 日记`
+    detailEmptyText.value = `去年的今天（${data.date}）没有记录`
+    const items = data.items || []
+    detailItems.value = items
+    detailJournalContent.value = ''
+    detailJournalError.value = ''
+    detailVisible.value = true
+    if (items.length) loadDetailJournal(data.date)
+  } catch (err) {
+    ElMessage.error(apiErrorText(err, '获取去年今日日记失败'))
+  } finally {
+    lastYearLoading.value = false
   }
 }
 </script>
@@ -1019,5 +1102,46 @@ async function onCellClick(date: string) {
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
+}
+
+/* ─── 单日明细弹窗下半截：当天全文（v3.69.11）─── */
+.detail-journal {
+  margin-top: 14px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  padding-top: 10px;
+
+  .journal-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--el-text-color-regular);
+    margin-bottom: 8px;
+  }
+
+  .journal-body {
+    min-height: 60px;
+    max-height: 38vh;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .journal-content {
+    font-size: 13px;
+    line-height: 1.8;
+    color: var(--el-text-color-primary);
+  }
+
+  .journal-error {
+    padding: 16px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--el-color-danger);
+  }
+
+  .journal-empty {
+    padding: 16px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--el-text-color-secondary);
+  }
 }
 </style>

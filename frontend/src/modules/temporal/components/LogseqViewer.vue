@@ -12,7 +12,8 @@
       <span>加载中...</span>
     </div>
     <div v-else-if="error" class="logseq-error">{{ error }}</div>
-    <div v-else class="markdown-body" v-html="renderedContent" />
+    <div v-else-if="renderedContent" class="markdown-body" v-html="renderedContent" />
+    <div v-else class="logseq-empty">这一天还没有正文</div>
   </el-dialog>
 </template>
 
@@ -80,6 +81,14 @@ watch(() => props.filepath, async (path) => {
 
 .logseq-error {
   color: var(--el-color-danger);
+  text-align: center;
+  padding: 40px 0;
+  font-size: 14px;
+}
+
+/* 文件在但扣掉字数宏占位后没有正文（新开的空日记）—— 不是加载失败 */
+.logseq-empty {
+  color: var(--el-text-color-secondary);
   text-align: center;
   padding: 40px 0;
   font-size: 14px;

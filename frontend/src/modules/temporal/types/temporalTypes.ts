@@ -34,6 +34,19 @@ export interface OneLinerItem {
   tags: string[]
 }
 
+/**
+ * 某一天的日记全文（`/oneday/journal/?date=`）。
+ *
+ * `exists=false` 表示那天没有 Logseq 日记文件；`exists=true` 但 `content` 为空
+ * 表示文件在、扣掉字数宏占位后没有正文 —— 两种「没有」由调用方分开说。
+ */
+export interface DayJournal {
+  date: string
+  exists: boolean
+  /** 已清洗的 Markdown 正文（字数为 0 串） */
+  content: string
+}
+
 export interface OneLinerReview {
   items: OneLinerItem[]
   /** 只列「有过一句话」的年份，倒序；点了必然空的年份不给 */

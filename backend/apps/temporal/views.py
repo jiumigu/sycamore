@@ -34,14 +34,17 @@ from .services import (
     TemporalStatsService,
     _ensure_task_meta,
     batches_of_kind,
+    clean_journal_markdown,
     compute_daily_guards,
     compute_one_liners,
     compute_sleep_series,
     contrib_excluded_names,
     delete_task_name,
     find_overlaps,
+    last_year_same_day,
     list_record_sources,
     make_batch_id,
+    read_journal,
     rename_task_name,
     resolve_attribution,
     resolve_attribution_detail,
@@ -987,6 +990,19 @@ class RefreshWeeklyCacheView(APIView):
         return Response({'success': True})
 
 
+def _oneday_items(day: date) -> list[dict]:
+    """某一天的日记条目 —— `daily_detail` 与 `last_year_today` 共用的字段口径。"""
+    qs = OneDayPage.objects.filter(begin_date=day).order_by('begin_date', 'oid')
+    return [{
+        'oid': p.oid,
+        'title': p.title or '',
+        'otype': p.otype,
+        'total': p.total or 0,
+        'flag': p.flag or '',
+        'remark': p.remark or '',
+    } for p in qs]
+
+
 class OneDayPageViewSet(viewsets.ModelViewSet):
     """每日记录视图集"""
 
@@ -1063,16 +1079,35 @@ class OneDayPageViewSet(viewsets.ModelViewSet):
             d = datetime.strptime(date_str, '%Y-%m-%d').date()
         except ValueError:
             return Response({'error': 'date 格式 YYYY-MM-DD'}, status=400)
-        qs = OneDayPage.objects.filter(begin_date=d).order_by('begin_date')
-        items = [{
-            'oid': p.oid,
-            'title': p.title or '',
-            'otype': p.otype,
-            'total': p.total or 0,
-            'flag': p.flag or '',
-            'remark': p.remark or '',
-        } for p in qs]
-        return Response({'date': date_str, 'items': items})
+        return Response({'date': date_str, 'items': _oneday_items(d)})
+
+    @action(detail=False, methods=['get'])
+    def last_year_today(self, request):
+        """去年今日：按服务器本地「今天」取去年同月同日的日记。
+
+        🔴 这个动作的「今天」就是此刻（左栏「去年今日」按钮的唯一数据源）；
+           要查任意一天走 `/oneday/daily_detail/?date=`。
+        🔴 闰日 2-29 的落点只在 `services.last_year_same_day` 一处定（去年 2-28），
+           前端不自己算日期。
+        """
+        target = last_year_same_day(timezone.localdate())
+        return Response({'date': target.isoformat(), 'items': _oneday_items(target)})
+
+    @action(detail=False, methods=['get'])
+    def journal(self, request):
+        """某一天的日记全文：读 Logseq 日记 md（已清洗宏占位）。
+
+        `?date=YYYY-MM-DD` 必填。文件不存在返回 200 + `exists=False`（「没写」不是错误）；
+        文件在但只剩 Logseq 字数宏占位时 `exists=True`、`content=''`。
+        """
+        date_str = (request.query_params.get('date') or '').strip()
+        if not date_str:
+            return Response({'error': 'date 参数必填'}, status=400)
+        try:
+            d = datetime.strptime(date_str, '%Y-%m-%d').date()
+        except ValueError:
+            return Response({'error': 'date 格式 YYYY-MM-DD'}, status=400)
+        return Response(read_journal(d))
 
     @action(detail=False, methods=['get'])
     def one_liners(self, request):
@@ -1202,7 +1237,11 @@ class OneDayPageViewSet(viewsets.ModelViewSet):
 
 
 class OpenLogseqView(APIView):
-    """打开 Logseq 日记文件，返回 Markdown 内容"""
+    """打开 Logseq 日记文件，返回 Markdown 内容
+
+    清洗统一走 `clean_journal_markdown`（去 front matter / collapsed /
+    字数宏占位），与 `/oneday/journal/` 同一口径 —— 两处各自正则早晚分叉。
+    """
 
     permission_classes = [AllowAny]
 
@@ -1213,10 +1252,7 @@ class OpenLogseqView(APIView):
             return Response({'error': '文件不存在'}, status=404)
 
         with open(filepath, 'r', encoding='utf-8') as f:
-            content = f.read()
-
-        content = re.sub(r'^---\n.*?\n---\n', '', content, flags=re.DOTALL)
-        content = re.sub(r'collapsed::\s*true', '', content)
+            content = clean_journal_markdown(f.read())
 
         return Response({
             'filename': os.path.basename(filepath),

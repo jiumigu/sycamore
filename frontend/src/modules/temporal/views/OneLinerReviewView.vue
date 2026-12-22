@@ -92,6 +92,44 @@
     <el-empty v-else-if="!loading" description="数据没读上来">
       <el-button @click="load">重试</el-button>
     </el-empty>
+
+    <!-- 点某一天：一句话 + 当天写的全部内容（Logseq 日记全文）一起看 -->
+    <el-dialog v-model="dayVisible" width="820px" top="5vh" append-to-body>
+      <template #header>
+        <div v-if="dayItem" class="day-head">
+          <span class="day-date">{{ dayItem.date }}</span>
+          <span class="day-weekday">{{ dayItem.weekday }}</span>
+        </div>
+      </template>
+
+      <template v-if="dayItem">
+        <div class="day-liner">
+          <div class="liner-label">一句话</div>
+          <div class="liner-text">{{ dayItem.one_liner }}</div>
+          <div class="liner-meta">
+            <span v-if="dayItem.total > 0">那天写了 {{ formatNumber(dayItem.total) }} 字</span>
+            <span v-else class="dim">那天没有字数</span>
+            <span class="dot">·</span>
+            <span>{{ dayItem.otype_display }}</span>
+          </div>
+        </div>
+
+        <div v-loading="dayLoading" class="day-body">
+          <div v-if="dayError" class="day-error">{{ dayError }}</div>
+          <MarkdownText v-else-if="dayContent" :text="dayContent" mode="markdown" class="day-content" />
+          <el-empty
+            v-else-if="!dayLoading"
+            description="这一天还没写正文，只有上面那一句话"
+            :image-size="56"
+          />
+        </div>
+      </template>
+
+      <template #footer>
+        <el-button v-if="dayItem" @click="openInDaily(dayItem)">在日记流看这一天</el-button>
+        <el-button type="primary" @click="dayVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -99,6 +137,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import MarkdownText from '@/shared/components/MarkdownText.vue'
 import { apiErrorText } from '@/shared/utils/apiError'
 import * as api from '../api/temporalApi'
 import type { OneLinerItem, OneLinerReview } from '../types/temporalTypes'
@@ -109,6 +148,13 @@ const data = ref<OneLinerReview | null>(null)
 /** 0 = 全部年份；后端的年份列表里不会出现 0 */
 const year = ref(0)
 const keyword = ref('')
+
+// ─── 点某一天：一句话 + 当天全文 ───
+const dayVisible = ref(false)
+const dayLoading = ref(false)
+const dayError = ref('')
+const dayItem = ref<OneLinerItem | null>(null)
+const dayContent = ref('')
 
 let keywordTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -187,8 +233,32 @@ function clearKeyword() {
   load()
 }
 
-/** 回日记流看那一天：带 date 参数，日记流会按这一天筛出来 */
-function openDay(item: OneLinerItem) {
+/**
+ * 点某一天：弹窗里同时给「一句话」和当天写的全部内容（Logseq 日记全文）。
+ * 全文按需取（列表不下发 1000 天 × 正文）；切换得很快时只认最后一次点的日期，
+ * 免得先点的慢请求把后点的内容覆盖掉。
+ */
+async function openDay(item: OneLinerItem) {
+  dayItem.value = item
+  dayContent.value = ''
+  dayError.value = ''
+  dayVisible.value = true
+  dayLoading.value = true
+  try {
+    const res = await api.getDayJournal({ date: item.date })
+    if (dayItem.value?.oid !== item.oid) return
+    dayContent.value = res.data.content || ''
+  } catch (e) {
+    if (dayItem.value?.oid !== item.oid) return
+    dayError.value = apiErrorText(e, '读取当天全文失败')
+  } finally {
+    if (dayItem.value?.oid === item.oid) dayLoading.value = false
+  }
+}
+
+/** 去日记流看那一天：带 date 参数，日记流会按这一天筛出来 */
+function openInDaily(item: OneLinerItem) {
+  dayVisible.value = false
   router.push({ path: '/temporal/daily', query: { date: item.date } })
 }
 
@@ -392,5 +462,84 @@ onBeforeUnmount(() => {
     transition: opacity 0.15s;
     padding-top: 4px;
   }
+}
+
+/* ─── 当天详情弹窗（一句话 + 全文）─── */
+.day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+
+  .day-date {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .day-weekday {
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.day-liner {
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-left: 4px solid var(--el-color-primary-light-3);
+  border-radius: 0 6px 6px 0;
+  background: var(--el-fill-color-light);
+
+  .liner-label {
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+    margin-bottom: 4px;
+  }
+
+  .liner-text {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.6;
+    color: var(--el-text-color-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .liner-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+
+    .dim {
+      color: var(--el-text-color-placeholder);
+    }
+
+    .dot {
+      color: var(--el-border-color);
+    }
+  }
+}
+
+.day-body {
+  min-height: 120px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 4px;
+
+  .day-error {
+    padding: 24px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--el-color-danger);
+  }
+}
+
+.day-content {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--el-text-color-primary);
 }
 </style>

@@ -1,6 +1,6 @@
 # Temporal — 时间感知
 
-> 文档对齐 v3.68.7 ｜ 最后核对 2026-11-30
+> 文档对齐 v3.69.10 ｜ 最后核对 2026-12-22
 
 ## Management Commands
 
@@ -457,7 +457,9 @@ CSV 导入复用同一函数但**不传 `end`**（保留 ATracker 自带时长�
 | GET | /oneday/yearly_heatmap/ | 年度热力图 |
 | GET | /oneday/week_count/ | 本周日记篇数 |
 | GET | /oneday/daily_detail/ | 单日日记明细（?date=） |
+| GET | /oneday/last_year_today/ | **去年今日**：按服务器本地「今天」取去年同月同日的日记条目（2-29 落到去年 2-28） |
 | GET | /oneday/one_liners/ | **一句话回顾**（每天的 `remark` 按天倒序；`?year=&q=`，不分页） |
+| GET | /oneday/journal/ | **当天日记全文**（`?date=YYYY-MM-DD` 必填；读 Logseq 日记 md 并清洗字数宏占位；`{date, exists, content}`） |
 | GET | /oneday/contrib/ | 日记贡献图 |
 | GET | /oneday/week_stats/ | 周统计 |
 | DELETE | /oneday/bulk_delete/ | 批量删除 |
@@ -490,8 +492,8 @@ v0.2 设计稿**决策 4 彻底移除 30h benchmark**（全记录后周总时长
 
 ### 「一句话记录今天」= `remark`（v3.64.95，改这个字段前必读）
 
-- 🔴 **不改字段、不加字段**：界面上原来叫「备注」，存量 30 条、平均 18 字，
-  内容就是「当初为什么做这个决定」「那天的一件小事」这种一句话。
+- 🔴 **不改字段、不加字段**：界面上原来叫「备注」，存量那些记的就是「当初为什么做这个决定」
+  「那天的一件小事」这种一句话。
   同一天再开一个「一句话」列，会让两处写着不同的句子、没人知道信哪个。
 - 🔴 **一天一句**：`compute_one_liners()` 按 `begin_date` 去重，同日多条取 **oid 最大**
   （后建的那条）。同一天的两条日记不该在回顾里各占一行。
@@ -500,3 +502,30 @@ v0.2 设计稿**决策 4 彻底移除 30h benchmark**（全记录后周总时长
 - 🔴 **分母只按年份收窄**：`days_total`（有日记的天数）不随 `q` 变；关键词生效时
   前端不显示比率，只报「搜到几天」。
 - 前端只做日期字符串截断（`slice(5)`）与 `weekday` 直出，周几来自 `constants.WEEKDAY_LABELS`。
+
+### 去年今日（v3.69.9，改这个端点前必读）
+
+- `GET /oneday/last_year_today/` → `{date, items}`；`date` = 服务器本地今天减一年的同月同日，
+  `items` 与 `/oneday/daily_detail/` **共用同一份字段口径**（`views._oneday_items`，别各拼一份）。
+- 🔴 **日期只由后端算**：前端不推算去年是哪天、也不传日期；`?date=` 不覆盖「今天」
+  （要查任意一天走 `/oneday/daily_detail/?date=`）。闰年规则只在
+  `services.last_year_same_day`：`2-29` 遇去年非闰年 ⇒ 去年 `2-28`。
+- 🔴 **空日 = `200 + items: []`**，不是 404/500；前端拿到空列表才说「去年的今天没有记录」，
+  请求失败只报错、不弹空态弹窗（「取不到」≠「没写」）。
+
+### 当天日记全文（v3.69.10，改这个端点前必读）
+
+- `GET /oneday/journal/?date=YYYY-MM-DD` → `{date, exists, content}`：「一句话回顾」点某一天时，
+  在弹窗里把**一句话**和**当天写的全部内容**（Logseq 日记 md）一起看。
+- 🔴 **路径只由后端拼**：`UserProfile.logseq_path` + `YYYY_MM_DD.md`，不接受调用方传路径
+  （不像 `/temporal/open-logseq/?path=` 那样能读任意文件）。缺参数 / 日期格式错 → 400。
+- 🔴 **两种「没有」分开**：文件不存在 → `200 + exists=false + content=''`；
+  文件在但扣掉字数宏占位后没正文 → `exists=true + content=''`。与「读失败」（5xx）也不混。
+- 🔴 **清洗只此一份**：`services.clean_journal_markdown()`，`/oneday/journal/` 与
+  `/temporal/open-logseq/` 共用（两处各自正则早晚分叉）。它做三件事：
+  1. 去 YAML front matter 与 `collapsed:: true`；
+  2. 去 Logseq 插件宏占位 `{{renderer :wordcount_...}}`（有的带 uuid 后缀）。宏后有标签 / 文字时
+     只摘宏本身（`- {{renderer :wordcount_}}#ONEDAY` → `- #ONEDAY`）；宏是整行唯一内容时
+     **整颗子弹拆掉并把子级提一级** —— 只删父行的话，子项 `\t- 正文` 在 CommonMark 里会变缩进代码块；
+  3. 删叶子空子弹（`-` 后没字也没子项）—— Logseq 文件结尾常留一颗占位。
+- 正文不进列表接口：`one_liners` 不下发正文（上千天 × 全文太重），点开某天再按需取。

@@ -1,6 +1,8 @@
 import calendar
 import csv
 import io
+import os
+import re
 import uuid
 from collections import defaultdict
 from datetime import datetime, date, timedelta
@@ -8,6 +10,8 @@ from datetime import datetime, date, timedelta
 from django.db import models, transaction
 from django.db.models import Avg, Count, Max, Min, Sum
 from django.utils import timezone
+
+from apps.core.models import UserProfile
 
 from .constants import (
     ACTIVITY_TYPE_COLORS,
@@ -1438,6 +1442,23 @@ class OneDayPageService:
 
 
 # ══════════════════════════════════════════════════════════════
+# 去年今日（v3.69.9）
+# ══════════════════════════════════════════════════════════════
+
+def last_year_same_day(day: date) -> date:
+    """去年同一天（同月同日）；闰日 `2-29` 遇去年非闰年时落到 `2-28`。
+
+    前端不自己算日期：闰年规则只在这里有一份，接口给出哪一天就查哪一天
+    （与「weekday 直出后端」同一把尺子）。
+    """
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:
+        # 只有 2-29 在平年会走到这里 —— 去年没有这一天，取 2 月最后一天
+        return date(day.year - 1, 2, 28)
+
+
+# ══════════════════════════════════════════════════════════════
 # 一句话回顾（v3.64.95）
 # ══════════════════════════════════════════════════════════════
 
@@ -1505,6 +1526,96 @@ def compute_one_liners(year: int | None = None, keyword: str = '') -> dict:
             'keyword': kw,
         },
     }
+
+
+# ══════════════════════════════════════════════════════════════
+# 日记正文（v3.69.10）：按日期读 Logseq 日记 md 全文
+# ══════════════════════════════════════════════════════════════
+# Logseq 插件宏占位：`{{renderer :wordcount_}}`（有的带一串 uuid，如
+# `{{renderer :wordcount_67bbc6f8-...}}`）。它是 Logseq 里显示字数的占位符，
+# 不是用户写的字；原样渲染成 Markdown 就是一行裸露的 `{{renderer :wordcount_}}`
+# （2026-12-22 弹窗截图里那一行就是这么来的）。
+_LOGSEQ_RENDERER_RE = re.compile(r'\{\{renderer\b[^}]*\}\}')
+
+
+def clean_journal_markdown(raw: str) -> str:
+    """把 Logseq 日记 md 清成能直接渲染的正文。
+
+    三件事，顺序不能换：
+    ① 去 YAML front matter 与 `collapsed:: true`（Logseq 属性，原样渲染多一坨）；
+    ② 去 `{{renderer ...}}` 宏占位。宏后面还有标签 / 文字时只摘掉宏本身
+       （`- {{renderer :wordcount_}}#ONEDAY` → `- #ONEDAY`）；宏是整行唯一内容时
+       **整颗子弹一起拆掉，并把它的子级整体提一级** —— 只删父行不解缩进的话，
+       子项 `\\t- 正文` 在 CommonMark 里会被当成缩进代码块，正文反而变样；
+    ③ 叶子空子弹（`-` 后面没字、也没有子项）删掉：Logseq 文件结尾常留一颗占位，
+       留着就是一枚空圆点。
+    """
+    if not raw:
+        return ''
+    text = re.sub(r'^---\n.*?\n---\n', '', raw, flags=re.DOTALL)
+    text = re.sub(r'collapsed::\s*true', '', text)
+
+    out: list[str] = []
+    lines = text.split('\n')
+    i, n = 0, len(lines)
+    while i < n:
+        line = lines[i]
+        if not _LOGSEQ_RENDERER_RE.search(line):
+            out.append(line)
+            i += 1
+            continue
+        stripped = _LOGSEQ_RENDERER_RE.sub('', line).rstrip()
+        bullet = re.match(r'^(\s*)-\s*$', stripped)
+        if not bullet:
+            out.append(stripped)
+            i += 1
+            continue
+        # 宏是这行唯一内容：拆掉外壳，子级整体提一级（只提一个缩进单位）
+        parent_ws = bullet.group(1)
+        i += 1
+        unit = ''
+        if i < n:
+            nxt_ws = re.match(r'^\s*', lines[i]).group(0)
+            if len(nxt_ws) > len(parent_ws) and nxt_ws.startswith(parent_ws):
+                unit = nxt_ws[len(parent_ws):]
+        if unit:
+            # 子级本来已经带着 parent_ws，只摘掉多出来的那一级 unit
+            drop = len(unit)
+            while i < n and (not lines[i].strip() or lines[i].startswith(parent_ws + unit)):
+                out.append(lines[i][drop:] if lines[i].strip() else '')
+                i += 1
+
+    kept: list[str] = []
+    for idx, line in enumerate(out):
+        if re.match(r'^\s*-\s*$', line):
+            ws = re.match(r'^\s*', line).group(0)
+            next_ws = ''
+            for nxt in out[idx + 1:]:
+                if nxt.strip():
+                    next_ws = re.match(r'^\s*', nxt).group(0)
+                    break
+            if len(next_ws) <= len(ws):
+                continue
+        kept.append(line)
+    return '\n'.join(kept).strip('\n')
+
+
+def read_journal(day: date) -> dict:
+    """按日期读当天的 Logseq 日记全文（供「一句话回顾」看当天全部内容）。
+
+    🔴 路径只从 `UserProfile.logseq_path` 拼 `YYYY_MM_DD.md` —— 不接受调用方传路径，
+       免得变成能读任意文件的口子。
+    🔴 文件不存在 / 未配置目录 → `exists=False` + 空正文；文件在但只剩宏占位 →
+       `exists=True` + 空正文。两种「没有内容」由调用方分开说，不混成同一个状态。
+    """
+    profile = UserProfile.objects.filter(user_id=1).first()
+    base = (profile.logseq_path or '').strip() if profile else ''
+    path = os.path.join(base, day.strftime('%Y_%m_%d') + '.md') if base else ''
+    if not path or not os.path.isfile(path):
+        return {'date': day.isoformat(), 'exists': False, 'content': ''}
+    with open(path, 'r', encoding='utf-8') as f:
+        raw = f.read()
+    return {'date': day.isoformat(), 'exists': True, 'content': clean_journal_markdown(raw)}
 
 
 class DailyLogAutoService:

@@ -1,6 +1,6 @@
 # Temporal — 时间感知前端
 
-> 文档对齐 v3.69.3 ｜ 最后核对 2026-12-17
+> 文档对齐 v3.69.11 ｜ 最后核对 2026-12-22
 
 ## 入口（v3.63.7 起）
 
@@ -19,15 +19,37 @@
 ## 「一句话记录今天」与一句话回顾（v3.64.95）
 
 日记流的新增/编辑表单里，第二个字段是 **「一句话记录今天」**，它写的就是模型上的
-`remark`（原来叫「备注」）。**没有新增字段** —— 存量那 30 条本来记的就是这件事。
+`remark`（原来叫「备注」）。**没有新增字段** —— 存量那些本来记的就是这件事。
 
 页头「💬 一句话回顾」进 `/temporal/oneday/one-liners`，把每天那一句按年分段倒序列出，
-可切年份、可按句中的字搜。点任意一条回 `/temporal/daily?date=YYYY-MM-DD`，
-日记流会把列表收到那一天（`route.query.date` → `searchForm.dateRange`）。
+可切年份、可按句中的字搜。点任意一条弹出**当天详情**（v3.69.10）：上面是那一句，
+下面是**当天写的全部内容**（`GET /temporal/oneday/journal/?date=` 按需取，已清洗字数宏占位）；
+弹窗底部「在日记流看这一天」才跳 `/temporal/daily?date=YYYY-MM-DD`（日记流把列表收到那天）。
 
-🔴 结论条上的「963 天日记里 30 天写下了这一句」是**覆盖率**，不是「只有 30 天发生过事」：
-这句话是零散记下来的（最早 2022-02-20），别拿它当完整历史。
-🔴 前端只截断日期字符串（`slice(5)`）、`weekday` 直出后端，不做日期换算。
+🔴 结论条上的「X 天日记里 Y 天写下了这一句」是**覆盖率**，不是「只有 Y 天发生过事」：
+这句话是零散记下来的，别拿它当完整历史。
+🔴 前端只截断日期字符串（`slice(5)`）、`weekday` 直出后端，不做日期换算、不拼日记文件路径。
+🔴 全文是**点开才取**的：`one_liners` 列表不带正文；切换得很快时只认最后一次点的日期
+（`dayItem.oid` 对不上就丢弃响应），免得慢请求盖掉后点的内容。
+
+## 页头「🕰 去年今日」（v3.69.9）
+
+点日记流页头按钮 → 调 `GET /temporal/oneday/last_year_today/` → 复用 `DailyDetailDialog`
+列出**去年同月同日**的日记条目（主题 / 类型 / 总字数 / 标签 / 一句话）。
+
+- 🔴 目标日期由**后端**按本地「今天」算好并随响应下发（`date` 字段，含 `2-29` 落到去年 `2-28`
+  的规则）；前端不传日期、不推算 —— 与「weekday 直出后端」同一把尺子。
+- 🔴 请求成功（哪怕 `items: []`）才开弹窗：空列表时弹窗内说「去年的今天（日期）没有记录」；
+  请求失败只弹错误提示、**不**开弹窗（「取不到」别伪装成「没有写」）。
+- 弹窗类型列经 `OTYPE_OPTIONS` 翻成中文标签（热图点格的同一弹窗一起生效）。
+- 与热图点格共用 `detailVisible / detailTitle / detailEmptyText / detailItems` 一套状态；
+  热图点格仍走原 `GET /temporal/oneday/daily_detail/?date=`。
+- 🔴 **弹窗下方也展示当天写的全部内容**（v3.69.11，与「一句话回顾」弹窗同一接口
+  `GET /temporal/oneday/journal/?date=`）：由 `DailyDetailDialog` 的 `#extra` 插槽承载，
+  只在条目表非空时出现；取正文失败单独报错、没写正文说「这一天还没写正文」；
+  空记录（`items: []`）时只显示「去年的今天没有记录」，不出现全文区。
+- 全文按弹窗当前日期取，`detailDate` 对不上就丢响应（快速连点格子不串台）；
+  其它模块复用 `DailyDetailDialog` 不传 `#extra` 时行为不变。
 
 ## 日历页签的数据口径（原日程视图）
 
@@ -69,7 +91,7 @@
 | `components/TimerTaskPicker.vue` | 计时任务选择（复用「最近常用」候选） |
 | `components/Weekly168Chart.vue` | 168h 周结构图 |
 | `components/SunburstChart.vue` | 三层同心结构图 |
-| `components/LogseqViewer.vue` | Logseq 日记预览 |
+| `components/LogseqViewer.vue` | Logseq 日记预览（后端已清洗字数宏占位；只剩占位的新日记显示「这一天还没有正文」） |
 | `components/contrib/` | 贡献图相关子组件 |
 | `views/components/TodayDashboard.vue` | **今日督促台**（v3.68.4）：战果 / 欠债 / 今天该做 / 即将到期 / 告警；数据 `GET /goals/today/`，只读 |
 | `views/components/CalendarMonthView.vue` · `CalendarListView.vue` | 日历页签的月视图 / 清单视图 |

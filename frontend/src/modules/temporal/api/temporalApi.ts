@@ -1,6 +1,6 @@
 import request from '@/shared/utils/request'
 import type {
-  CompletenessData, DailyGuardData, FrequentNamesData, ImportPreview, MetaLedgerData,
+  CompletenessData, DailyGuardData, DayJournal, FrequentNamesData, ImportPreview, MetaLedgerData,
   OverlapCheckData, OneLinerReview, SleepSeriesData, SourceOverview, SunburstData,
   TaskRenameResult, WeeklyStructure,
 } from '../types/temporalTypes'
@@ -198,6 +198,16 @@ export function getOnedayDailyDetail(params: { date: string }) {
 }
 
 /**
+ * 去年今日：去年同月同日的日记条目。
+ *
+ * ⚠️ 目标日期由**后端**按本地「今天」算好（含 2-29 落到去年 2-28 的规则），
+ *    前端不传日期、也不自己推算 —— 免得前后端各有一套闰年规则。
+ */
+export function getLastYearToday() {
+  return request<{ date: string; items: any[] }>({ url: '/temporal/oneday/last_year_today/', method: 'get' })
+}
+
+/**
  * 一句话回顾：每天的 `remark`（界面上的「一句话记录今天」）。
  *
  * ⚠️ 不分页 —— 这是「一条一条往下读」的流水，翻了页就断了；
@@ -205,6 +215,14 @@ export function getOnedayDailyDetail(params: { date: string }) {
  */
 export function getOneLiners(params: { year?: number; q?: string } = {}) {
   return request<OneLinerReview>({ url: '/temporal/oneday/one_liners/', method: 'get', params })
+}
+
+/**
+ * 某一天的日记全文：后端按日期定位 Logseq 日记 md 并清洗字数宏占位，
+ * 前端只拿 `content` 渲染，不拼路径。
+ */
+export function getDayJournal(params: { date: string }) {
+  return request<DayJournal>({ url: '/temporal/oneday/journal/', method: 'get', params })
 }
 
 // ─── 三层分类（L1 归因 / L2 活动类型 / L3 task_name）───
